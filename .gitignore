@@ -7,6 +7,10 @@
 storage/*
 !storage/.gitkeep
 
+# Server-specific production secrets
+config/db_config.local.php
+.env
+
 # OS & Editor files
 .DS_Store
 Thumbs.db

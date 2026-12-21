@@ -3,6 +3,8 @@ declare(strict_types=1);
 require_once __DIR__ . '/config/database.php';
 require_once __DIR__ . '/includes/auth.php';
 $pdo = getDb();
+$dbConfig = function_exists('loadDbConfig') ? loadDbConfig() : [];
+$hideDemoLogin = (($dbConfig['app_env'] ?? 'local') === 'production') || !empty($dbConfig['hide_demo_login']);
 $currentUser = getCurrentUser($pdo);
 $isLoggedIn = (bool)$currentUser;
 $settings = $pdo->query("SELECT * FROM company_settings WHERE id = 1")->fetch() ?: [];
@@ -53,6 +55,7 @@ $jsVer = @filemtime(__DIR__ . '/assets/js/app.js') ?: time();
       </div>
       <button type="submit" class="btn btn-primary" id="btnLoginSubmit" style="width:100%;justify-content:center;padding:10px 14px;font-size:13.5px;">Masuk Sekarang →</button>
 
+      <?php if (!$hideDemoLogin): ?>
       <div class="login-demo-box">
         <div class="login-demo-title">Akun Demo Cepat per Peran (klik untuk isi):</div>
         <div class="login-demo-grid">
@@ -64,6 +67,7 @@ $jsVer = @filemtime(__DIR__ . '/assets/js/app.js') ?: time();
           <button type="button" class="login-demo-chip" onclick="fillDemoLogin('pelanggan','klien123')">🏢 Pelanggan <span>pelanggan / klien123</span></button>
         </div>
       </div>
+      <?php endif; ?>
     </form>
   </div>
 </div>

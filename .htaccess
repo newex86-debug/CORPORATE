@@ -1,0 +1,10 @@
+Options -Indexes
+
+<IfModule mod_rewrite.c>
+    RewriteEngine On
+    RewriteRule ^(\.git|config|storage|database|scripts|includes|deploy)(/|$) - [F,L]
+</IfModule>
+
+<FilesMatch "\.(sqlite|sqlite3|sqlite-wal|sqlite-shm|db|sql|sh|log|env|md)$">
+    Require all denied
+</FilesMatch>
