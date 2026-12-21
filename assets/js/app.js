@@ -645,21 +645,42 @@ function adaptLogoContrastForContainer(imgEl, containerEl) {
   }
 }
 
+function getLogoAlignJustify(align) {
+  if (align === 'center') return 'center';
+  if (align === 'right') return 'flex-end';
+  return 'flex-start';
+}
+
 function applySidebarBrandingUI() {
   const brandBox = document.querySelector('.sidebar-brand');
+  const brandMain = document.getElementById('sidebarBrandMain');
   const logoImg = document.getElementById('sidebarLogoImg');
   const badgeEl = document.getElementById('sidebarBrandCode');
   const textWrap = document.getElementById('sidebarBrandTextWrap');
   const logoData = (state.settings.sidebar_logo_data || '').trim();
   const showText = state.settings.sidebar_show_text === undefined || Number(state.settings.sidebar_show_text) === 1;
+  const logoHeight = Math.max(20, Math.min(84, Number(state.settings.sidebar_logo_height || (showText ? 38 : 44))));
+  const logoAlign = ['left', 'center', 'right'].includes(state.settings.sidebar_logo_align) ? state.settings.sidebar_logo_align : 'left';
+  const offsetX = Math.max(-50, Math.min(50, Number(state.settings.sidebar_logo_offset_x || 0)));
+  const offsetY = Math.max(-24, Math.min(24, Number(state.settings.sidebar_logo_offset_y || 0)));
 
+  if (brandMain) {
+    brandMain.style.justifyContent = getLogoAlignJustify(logoAlign);
+  }
   if (logoImg) {
     delete logoImg.dataset.whiteStripped;
     logoImg.src = logoData;
     logoImg.style.display = logoData ? 'block' : 'none';
+    logoImg.style.height = `${logoHeight}px`;
+    logoImg.style.transform = `translate(${offsetX}px, ${offsetY}px)`;
     if (logoData) {
       adaptLogoContrastForContainer(logoImg, brandBox);
     }
+  }
+  const loginImg = document.querySelector('.login-brand-img');
+  if (loginImg && logoData) {
+    loginImg.src = logoData;
+    loginImg.style.height = `${Math.min(54, logoHeight)}px`;
   }
   if (badgeEl) {
     badgeEl.style.display = logoData ? 'none' : 'flex';
@@ -680,11 +701,57 @@ function setBrandPreviewBgMode(mode) {
 }
 window.setBrandPreviewBgMode = setBrandPreviewBgMode;
 
+function setLogoAlign(align) {
+  const clean = ['left', 'center', 'right'].includes(align) ? align : 'left';
+  const hidden = document.getElementById('bl_logo_align');
+  if (hidden) hidden.value = clean;
+  document.querySelectorAll('#bl_align_group .pill-btn').forEach((btn) => {
+    btn.classList.toggle('active', btn.dataset.align === clean);
+  });
+  renderBrandLogoPreview();
+}
+window.setLogoAlign = setLogoAlign;
+
+function stepLogoSize(delta) {
+  const slider = document.getElementById('bl_logo_height');
+  if (!slider) return;
+  const next = Math.max(20, Math.min(84, (Number(slider.value) || 38) + delta));
+  slider.value = String(next);
+  renderBrandLogoPreview();
+}
+window.stepLogoSize = stepLogoSize;
+
+function resetLogoSizeAndPos() {
+  const showText = Boolean(document.getElementById('bl_show_text')?.checked);
+  const hEl = document.getElementById('bl_logo_height');
+  const xEl = document.getElementById('bl_offset_x');
+  const yEl = document.getElementById('bl_offset_y');
+  if (hEl) hEl.value = showText ? '38' : '44';
+  if (xEl) xEl.value = '0';
+  if (yEl) yEl.value = '0';
+  setLogoAlign(showText ? 'left' : 'center');
+}
+window.resetLogoSizeAndPos = resetLogoSizeAndPos;
+
 function openBrandLogoModal() {
+  const showText = state.settings.sidebar_show_text === undefined || Number(state.settings.sidebar_show_text) === 1;
+  const h = Math.max(20, Math.min(84, Number(state.settings.sidebar_logo_height || (showText ? 38 : 44))));
+  const align = ['left', 'center', 'right'].includes(state.settings.sidebar_logo_align) ? state.settings.sidebar_logo_align : 'left';
+  const ox = Math.max(-50, Math.min(50, Number(state.settings.sidebar_logo_offset_x || 0)));
+  const oy = Math.max(-24, Math.min(24, Number(state.settings.sidebar_logo_offset_y || 0)));
+
   document.getElementById('bl_logo_data').value = state.settings.sidebar_logo_data || '';
   document.getElementById('bl_company_name').value = state.settings.company_name || 'VIRUZS';
   document.getElementById('bl_brand_code').value = state.settings.brand_code || 'VGC';
-  document.getElementById('bl_show_text').checked = state.settings.sidebar_show_text === undefined || Number(state.settings.sidebar_show_text) === 1;
+  document.getElementById('bl_show_text').checked = showText;
+  document.getElementById('bl_logo_height').value = String(h);
+  document.getElementById('bl_offset_x').value = String(ox);
+  document.getElementById('bl_offset_y').value = String(oy);
+  document.getElementById('bl_logo_align').value = align;
+  document.querySelectorAll('#bl_align_group .pill-btn').forEach((btn) => {
+    btn.classList.toggle('active', btn.dataset.align === align);
+  });
+
   const fileEl = document.getElementById('bl_file_input');
   if (fileEl) fileEl.value = '';
   setBrandPreviewBgMode('dark');
@@ -735,11 +802,23 @@ function renderBrandLogoPreview() {
   const compName = (document.getElementById('bl_company_name')?.value || 'VIRUZS').trim();
   const code = (document.getElementById('bl_brand_code')?.value || 'VGC').trim().toUpperCase();
   const showText = Boolean(document.getElementById('bl_show_text')?.checked);
+  const logoHeight = Math.max(20, Math.min(84, Number(document.getElementById('bl_logo_height')?.value || 38)));
+  const logoAlign = document.getElementById('bl_logo_align')?.value || 'left';
+  const ox = Number(document.getElementById('bl_offset_x')?.value || 0);
+  const oy = Number(document.getElementById('bl_offset_y')?.value || 0);
 
+  const hLbl = document.getElementById('bl_height_label');
+  const xLbl = document.getElementById('bl_offset_x_label');
+  const yLbl = document.getElementById('bl_offset_y_label');
+  if (hLbl) hLbl.textContent = `${logoHeight} px`;
+  if (xLbl) xLbl.textContent = `${ox > 0 ? '+' : ''}${ox} px`;
+  if (yLbl) yLbl.textContent = `${oy > 0 ? '+' : ''}${oy} px`;
+
+  box.style.justifyContent = getLogoAlignJustify(logoAlign);
   box.innerHTML = `
-    <div style="display:flex;align-items:center;gap:10px;">
+    <div style="display:flex;align-items:center;gap:10px;transform:translate(${ox}px, ${oy}px);">
       ${logoData
-        ? `<img id="blPreviewImg" src="${esc(logoData)}" alt="Preview Logo" class="brand-logo-img" style="max-height:${showText ? '36px' : '44px'};">`
+        ? `<img id="blPreviewImg" src="${esc(logoData)}" alt="Preview Logo" class="brand-logo-img" style="height:${logoHeight}px;">`
         : `<div class="brand-badge">${esc(code || 'ISP')}</div>`}
       ${showText ? `
         <div>
@@ -758,15 +837,22 @@ window.renderBrandLogoPreview = renderBrandLogoPreview;
 
 async function submitBrandLogoForm(e) {
   e.preventDefault();
+  const payload = {
+    sidebar_logo_data: document.getElementById('bl_logo_data').value,
+    company_name: document.getElementById('bl_company_name').value,
+    brand_code: document.getElementById('bl_brand_code').value,
+    sidebar_show_text: document.getElementById('bl_show_text').checked ? 1 : 0,
+    sidebar_logo_height: Number(document.getElementById('bl_logo_height').value || 38),
+    sidebar_logo_align: document.getElementById('bl_logo_align').value || 'left',
+    sidebar_logo_offset_x: Number(document.getElementById('bl_offset_x').value || 0),
+    sidebar_logo_offset_y: Number(document.getElementById('bl_offset_y').value || 0),
+  };
   try {
-    await api('save_brand_logo', {
-      sidebar_logo_data: document.getElementById('bl_logo_data').value,
-      company_name: document.getElementById('bl_company_name').value,
-      brand_code: document.getElementById('bl_brand_code').value,
-      sidebar_show_text: document.getElementById('bl_show_text').checked ? 1 : 0,
-    });
+    await api('save_brand_logo', payload);
+    state.settings = { ...state.settings, ...payload };
+    applySidebarBrandingUI();
     closeModal('brandLogoModal');
-    toast('Tampilan logo & nama berhasil diperbarui!');
+    toast('Tampilan, ukuran & posisi logo berhasil disimpan!');
     await reloadData();
   } catch (err) {
     toast(err.message, 'error');

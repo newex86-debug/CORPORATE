@@ -99,6 +99,7 @@ button, input, select, textarea {
   justify-content: space-between;
   gap: 8px;
   cursor: pointer;
+  overflow: hidden;
   transition: background 0.15s ease;
 }
 
@@ -114,21 +115,17 @@ button, input, select, textarea {
   flex: 1;
 }
 
-.sidebar-brand.logo-only .sidebar-brand-main {
-  justify-content: center;
-}
-
 .brand-logo-img {
-  max-height: 36px;
-  max-width: 155px;
+  height: 38px;
+  max-height: 84px;
+  max-width: 192px;
   width: auto;
-  height: auto;
   object-fit: contain;
   border-radius: 0;
   background: transparent !important;
   padding: 0;
   flex-shrink: 0;
-  transition: filter 0.2s ease, opacity 0.2s ease;
+  transition: filter 0.2s ease, opacity 0.2s ease, transform 0.15s ease, height 0.15s ease;
 }
 
 .sidebar .brand-logo-img:not(.logo-keep-color),
@@ -141,8 +138,7 @@ button, input, select, textarea {
 }
 
 .sidebar-brand.logo-only .brand-logo-img {
-  max-height: 44px;
-  max-width: 175px;
+  max-width: 198px;
 }
 
 .brand-edit-hint {
@@ -206,12 +202,44 @@ button, input, select, textarea {
 .brand-preview-strip {
   display: flex;
   align-items: center;
-  justify-content: center;
-  min-height: 70px;
+  justify-content: flex-start;
+  min-height: 92px;
   background: #0b132b;
   color: #e2e8f0;
-  padding: 12px 16px;
+  padding: 12px 14px;
+  overflow: hidden;
   transition: background 0.2s ease, color 0.2s ease;
+}
+
+.logo-adjust-box {
+  background: #f8fafc;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  padding: 10px 12px;
+}
+.logo-adjust-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-size: 12px;
+  font-weight: 700;
+  color: var(--primary);
+  margin-bottom: 8px;
+}
+.logo-range {
+  width: 100%;
+  accent-color: var(--primary-light);
+  cursor: pointer;
+}
+.logo-val-pill {
+  font-size: 11px;
+  font-weight: 700;
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: #dbeafe;
+  color: #1d4ed8;
+  min-width: 48px;
+  text-align: center;
 }
 
 .brand-preview-strip.is-light {

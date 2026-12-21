@@ -361,7 +361,7 @@ function handleLogout(): void
 function handleMe(PDO $pdo): void
 {
     $user = getCurrentUser($pdo);
-    $s = $pdo->query("SELECT company_name, legal_name, brand_code, sidebar_logo_data, sidebar_show_text, primary_color FROM company_settings WHERE id = 1")->fetch() ?: [];
+    $s = $pdo->query("SELECT company_name, legal_name, brand_code, sidebar_logo_data, sidebar_show_text, sidebar_logo_height, sidebar_logo_align, sidebar_logo_offset_x, sidebar_logo_offset_y, primary_color FROM company_settings WHERE id = 1")->fetch() ?: [];
     jsonResponse([
         'ok' => true,
         'authenticated' => (bool)$user,
@@ -1215,13 +1215,22 @@ function handleSaveBrandLogo(PDO $pdo, array $in): void
     $showText = !empty($in['sidebar_show_text']) ? 1 : 0;
     $companyName = trim((string)($in['company_name'] ?? 'VIRUZS'));
     $brandCode = strtoupper(substr(trim((string)($in['brand_code'] ?? 'VGC')), 0, 6)) ?: 'ISP';
+    $logoHeight = max(20, min(84, (int)($in['sidebar_logo_height'] ?? 38)));
+    $logoAlign = (string)($in['sidebar_logo_align'] ?? 'left');
+    if (!in_array($logoAlign, ['left', 'center', 'right'], true)) {
+        $logoAlign = 'left';
+    }
+    $offsetX = max(-50, min(50, (int)($in['sidebar_logo_offset_x'] ?? 0)));
+    $offsetY = max(-24, min(24, (int)($in['sidebar_logo_offset_y'] ?? 0)));
 
     $pdo->prepare("
         UPDATE company_settings SET
             sidebar_logo_data = ?, sidebar_show_text = ?,
+            sidebar_logo_height = ?, sidebar_logo_align = ?,
+            sidebar_logo_offset_x = ?, sidebar_logo_offset_y = ?,
             company_name = ?, brand_code = ?, updated_at = ?
         WHERE id = 1
-    ")->execute([$logoData, $showText, $companyName, $brandCode, date('Y-m-d H:i:s')]);
+    ")->execute([$logoData, $showText, $logoHeight, $logoAlign, $offsetX, $offsetY, $companyName, $brandCode, date('Y-m-d H:i:s')]);
 
     jsonResponse(['ok' => true]);
 }

@@ -12,6 +12,11 @@ $brandName = htmlspecialchars($settings['company_name'] ?? 'VIRUZS', ENT_QUOTES,
 $brandCode = htmlspecialchars($settings['brand_code'] ?? 'VGC', ENT_QUOTES, 'UTF-8');
 $sidebarLogoData = htmlspecialchars((string)($settings['sidebar_logo_data'] ?? ''), ENT_QUOTES, 'UTF-8');
 $sidebarShowText = !isset($settings['sidebar_show_text']) || (int)$settings['sidebar_show_text'] === 1;
+$sidebarLogoHeight = max(20, min(84, (int)($settings['sidebar_logo_height'] ?? ($sidebarShowText ? 38 : 44))));
+$sidebarLogoAlign = in_array((string)($settings['sidebar_logo_align'] ?? 'left'), ['left', 'center', 'right'], true) ? (string)$settings['sidebar_logo_align'] : 'left';
+$sidebarLogoOffsetX = max(-50, min(50, (int)($settings['sidebar_logo_offset_x'] ?? 0)));
+$sidebarLogoOffsetY = max(-24, min(24, (int)($settings['sidebar_logo_offset_y'] ?? 0)));
+$sidebarJustify = $sidebarLogoAlign === 'center' ? 'center' : ($sidebarLogoAlign === 'right' ? 'flex-end' : 'flex-start');
 $cssVer = @filemtime(__DIR__ . '/assets/css/app.css') ?: time();
 $jsVer = @filemtime(__DIR__ . '/assets/js/app.js') ?: time();
 ?>
@@ -33,7 +38,7 @@ $jsVer = @filemtime(__DIR__ . '/assets/js/app.js') ?: time();
     <div class="login-card-header">
       <div class="login-brand-wrap">
         <?php if ($sidebarLogoData !== ''): ?>
-          <img src="<?= $sidebarLogoData ?>" alt="<?= $brandName ?>" class="brand-logo-img login-brand-img">
+          <img src="<?= $sidebarLogoData ?>" alt="<?= $brandName ?>" class="brand-logo-img login-brand-img" style="height:<?= min(54, $sidebarLogoHeight) ?>px;">
         <?php else: ?>
           <div class="brand-badge"><?= $brandCode ?></div>
           <div>
@@ -78,9 +83,9 @@ $jsVer = @filemtime(__DIR__ . '/assets/js/app.js') ?: time();
 <div class="app-shell no-print" id="appShell" style="display:<?= $isLoggedIn ? 'flex' : 'none' ?>;">
   <!-- Sidebar -->
   <aside class="sidebar no-print">
-    <div class="sidebar-brand <?= $sidebarShowText ? '' : 'logo-only' ?>" onclick="openBrandLogoModal()" title="Klik untuk ubah logo atau sembunyikan nama">
-      <div class="sidebar-brand-main">
-        <img id="sidebarLogoImg" class="brand-logo-img" src="<?= $sidebarLogoData ?>" alt="Logo" style="display:<?= $sidebarLogoData !== '' ? 'block' : 'none' ?>;">
+    <div class="sidebar-brand <?= $sidebarShowText ? '' : 'logo-only' ?>" onclick="openBrandLogoModal()" title="Klik untuk ubah logo, ukuran, atau posisi">
+      <div class="sidebar-brand-main" id="sidebarBrandMain" style="justify-content:<?= $sidebarJustify ?>;">
+        <img id="sidebarLogoImg" class="brand-logo-img" src="<?= $sidebarLogoData ?>" alt="Logo" style="display:<?= $sidebarLogoData !== '' ? 'block' : 'none' ?>;height:<?= $sidebarLogoHeight ?>px;transform:translate(<?= $sidebarLogoOffsetX ?>px, <?= $sidebarLogoOffsetY ?>px);">
         <div class="brand-badge" id="sidebarBrandCode" style="display:<?= $sidebarLogoData !== '' ? 'none' : 'flex' ?>;"><?= $brandCode ?></div>
         <div id="sidebarBrandTextWrap" style="display:<?= $sidebarShowText ? 'block' : 'none' ?>;">
           <div class="brand-title" id="sidebarBrandName"><?= $brandName ?></div>
@@ -1000,10 +1005,57 @@ $jsVer = @filemtime(__DIR__ . '/assets/js/app.js') ?: time();
           </div>
         </div>
 
-        <label style="display:flex;align-items:center;gap:8px;padding:9px 11px;background:#f8fafc;border:1px solid var(--border);border-radius:8px;font-size:12.5px;font-weight:600;cursor:pointer;margin:0;">
+        <label style="display:flex;align-items:center;gap:8px;padding:9px 11px;background:#f8fafc;border:1px solid var(--border);border-radius:8px;font-size:12.5px;font-weight:600;cursor:pointer;margin:0 0 10px;">
           <input type="checkbox" id="bl_show_text" onchange="renderBrandLogoPreview()">
           Tampilkan Nama &amp; Subjudul di sebelah Logo (hapus centang untuk sembunyikan nama)
         </label>
+
+        <div class="logo-adjust-box">
+          <div class="logo-adjust-head">
+            <span>📐 Ukuran &amp; Posisi Logo</span>
+            <button type="button" class="btn btn-ghost btn-xs" onclick="resetLogoSizeAndPos()">↺ Reset Default</button>
+          </div>
+          <div class="logo-adjust-row">
+            <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:5px;">
+              <label style="font-size:12px;font-weight:600;color:#334155;margin:0;">Ukuran Logo (Tinggi)</label>
+              <div style="display:inline-flex;align-items:center;gap:5px;">
+                <button type="button" class="btn btn-outline btn-xs" onclick="stepLogoSize(-4)" title="Perkecil Logo">➖</button>
+                <span class="logo-val-pill" id="bl_height_label">38 px</span>
+                <button type="button" class="btn btn-outline btn-xs" onclick="stepLogoSize(4)" title="Perbesar Logo">➕</button>
+              </div>
+            </div>
+            <input type="range" id="bl_logo_height" class="logo-range" min="20" max="84" step="1" value="38" oninput="renderBrandLogoPreview()">
+          </div>
+
+          <div class="logo-adjust-row" style="margin-top:9px;">
+            <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;">
+              <label style="font-size:12px;font-weight:600;color:#334155;margin:0;">Perataan Posisi</label>
+              <div class="pill-group" id="bl_align_group">
+                <button type="button" class="pill-btn active" data-align="left" onclick="setLogoAlign('left')">⫷ Kiri</button>
+                <button type="button" class="pill-btn" data-align="center" onclick="setLogoAlign('center')">⫶ Tengah</button>
+                <button type="button" class="pill-btn" data-align="right" onclick="setLogoAlign('right')">⫸ Kanan</button>
+              </div>
+              <input type="hidden" id="bl_logo_align" value="left">
+            </div>
+          </div>
+
+          <div class="form-grid" style="gap:10px;margin-top:9px;">
+            <div class="form-group" style="margin:0;">
+              <div style="display:flex;justify-content:space-between;font-size:11.5px;font-weight:600;color:#475569;">
+                <span>Geser Kiri / Kanan (X)</span>
+                <span id="bl_offset_x_label">0 px</span>
+              </div>
+              <input type="range" id="bl_offset_x" class="logo-range" min="-50" max="50" step="1" value="0" oninput="renderBrandLogoPreview()">
+            </div>
+            <div class="form-group" style="margin:0;">
+              <div style="display:flex;justify-content:space-between;font-size:11.5px;font-weight:600;color:#475569;">
+                <span>Geser Atas / Bawah (Y)</span>
+                <span id="bl_offset_y_label">0 px</span>
+              </div>
+              <input type="range" id="bl_offset_y" class="logo-range" min="-24" max="24" step="1" value="0" oninput="renderBrandLogoPreview()">
+            </div>
+          </div>
+        </div>
       </div>
       <div class="modal-footer">
         <button type="button" class="btn btn-outline" onclick="closeModal('brandLogoModal')">Batal</button>

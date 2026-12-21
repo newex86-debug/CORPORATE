@@ -283,6 +283,22 @@ function migrateSidebarBrandingSupport(PDO $pdo): void
         $colDef = isMySqlDriver($pdo) ? "TINYINT(1) NOT NULL DEFAULT 1" : "INTEGER NOT NULL DEFAULT 1";
         $pdo->exec("ALTER TABLE company_settings ADD COLUMN sidebar_show_text {$colDef}");
     }
+    if (!tableHasColumn($pdo, 'company_settings', 'sidebar_logo_height')) {
+        $colDef = isMySqlDriver($pdo) ? "INT NOT NULL DEFAULT 38" : "INTEGER NOT NULL DEFAULT 38";
+        $pdo->exec("ALTER TABLE company_settings ADD COLUMN sidebar_logo_height {$colDef}");
+    }
+    if (!tableHasColumn($pdo, 'company_settings', 'sidebar_logo_align')) {
+        $colDef = isMySqlDriver($pdo) ? "VARCHAR(16) NOT NULL DEFAULT 'left'" : "TEXT NOT NULL DEFAULT 'left'";
+        $pdo->exec("ALTER TABLE company_settings ADD COLUMN sidebar_logo_align {$colDef}");
+    }
+    if (!tableHasColumn($pdo, 'company_settings', 'sidebar_logo_offset_x')) {
+        $colDef = isMySqlDriver($pdo) ? "INT NOT NULL DEFAULT 0" : "INTEGER NOT NULL DEFAULT 0";
+        $pdo->exec("ALTER TABLE company_settings ADD COLUMN sidebar_logo_offset_x {$colDef}");
+    }
+    if (!tableHasColumn($pdo, 'company_settings', 'sidebar_logo_offset_y')) {
+        $colDef = isMySqlDriver($pdo) ? "INT NOT NULL DEFAULT 0" : "INTEGER NOT NULL DEFAULT 0";
+        $pdo->exec("ALTER TABLE company_settings ADD COLUMN sidebar_logo_offset_y {$colDef}");
+    }
 }
 
 function migrateAuditLogSupport(PDO $pdo): void

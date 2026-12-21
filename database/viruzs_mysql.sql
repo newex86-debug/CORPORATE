@@ -32,6 +32,10 @@ CREATE TABLE IF NOT EXISTS `company_settings` (
   `custom_letter_presets` LONGTEXT NULL,
   `sidebar_logo_data` LONGTEXT NULL,
   `sidebar_show_text` TINYINT(1) NOT NULL DEFAULT 1,
+  `sidebar_logo_height` INT NOT NULL DEFAULT 38,
+  `sidebar_logo_align` VARCHAR(16) NOT NULL DEFAULT 'left',
+  `sidebar_logo_offset_x` INT NOT NULL DEFAULT 0,
+  `sidebar_logo_offset_y` INT NOT NULL DEFAULT 0,
   `updated_at` DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
