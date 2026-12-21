@@ -1,0 +1,2099 @@
+<?php
+declare(strict_types=1);
+
+require_once __DIR__ . '/config/database.php';
+require_once __DIR__ . '/includes/helpers.php';
+require_once __DIR__ . '/includes/letter_templates.php';
+require_once __DIR__ . '/includes/auth.php';
+
+try {
+    $pdo = getDb();
+    startAppSession();
+    $action = $_GET['action'] ?? '';
+    $method = $_SERVER['REQUEST_METHOD'] ?? 'GET';
+
+    switch ($action) {
+        case 'login':
+            if ($method !== 'POST') jsonResponse(['error' => 'Method not allowed'], 405);
+            handleLogin($pdo, readJsonInput());
+            break;
+
+        case 'logout':
+            if ($method !== 'POST') jsonResponse(['error' => 'Method not allowed'], 405);
+            handleLogout();
+            break;
+
+        case 'me':
+            handleMe($pdo);
+            break;
+
+        case 'list_users':
+            $u = requireAuth($pdo);
+            requireRole($u, ['admin'], 'Hanya Admin / Manager yang dapat mengelola akun pengguna.');
+            handleListUsers($pdo);
+            break;
+
+        case 'save_user':
+            if ($method !== 'POST') jsonResponse(['error' => 'Method not allowed'], 405);
+            $u = requireAuth($pdo);
+            requireRole($u, ['admin'], 'Hanya Admin / Manager yang dapat menyimpan akun pengguna.');
+            handleSaveUser($pdo, readJsonInput());
+            break;
+
+        case 'delete_user':
+            if ($method !== 'POST') jsonResponse(['error' => 'Method not allowed'], 405);
+            $u = requireAuth($pdo);
+            requireRole($u, ['admin'], 'Hanya Admin / Manager yang dapat menghapus akun pengguna.');
+            handleDeleteUser($pdo, $u, readJsonInput());
+            break;
+
+        case 'bootstrap':
+            $u = requireAuth($pdo);
+            handleBootstrap($pdo, $u);
+            break;
+
+        case 'save_customer':
+            if ($method !== 'POST') jsonResponse(['error' => 'Method not allowed'], 405);
+            $u = requireAuth($pdo);
+            requireRole($u, ['admin', 'sales'], 'Hanya Admin atau Sales yang dapat menambah/mengubah profil prospek.');
+            handleSaveCustomer($pdo, $u, readJsonInput());
+            break;
+
+        case 'delete_customer':
+            if ($method !== 'POST') jsonResponse(['error' => 'Method not allowed'], 405);
+            $u = requireAuth($pdo);
+            requireRole($u, ['admin', 'sales'], 'Anda tidak memiliki hak menghapus data pelanggan.');
+            handleDeleteCustomer($pdo, $u, readJsonInput());
+            break;
+
+        case 'delete_customers_bulk':
+            if ($method !== 'POST') jsonResponse(['error' => 'Method not allowed'], 405);
+            $u = requireAuth($pdo);
+            requireRole($u, ['admin'], 'Hanya Admin / Manager yang diizinkan menghapus pelanggan secara massal.');
+            handleDeleteCustomersBulk($pdo, readJsonInput());
+            break;
+
+        case 'move_stage':
+            if ($method !== 'POST') jsonResponse(['error' => 'Method not allowed'], 405);
+            $u = requireAuth($pdo);
+            requireRole($u, ['admin', 'sales', 'noc'], 'Anda tidak memiliki izin mengubah tahap prospek.');
+            handleMoveStage($pdo, $u, readJsonInput());
+            break;
+
+        case 'move_stages_bulk':
+            if ($method !== 'POST') jsonResponse(['error' => 'Method not allowed'], 405);
+            $u = requireAuth($pdo);
+            requireRole($u, ['admin', 'sales'], 'Anda tidak memiliki izin memindahkan tahap secara massal.');
+            handleMoveStagesBulk($pdo, $u, readJsonInput());
+            break;
+
+        case 'pipeline_auto_sweep':
+            if ($method !== 'POST') jsonResponse(['error' => 'Method not allowed'], 405);
+            $u = requireAuth($pdo);
+            requireRole($u, ['admin', 'sales'], 'Hanya Admin atau Sales yang dapat menjalankan Auto-Sweep.');
+            handlePipelineAutoSweep($pdo, $u);
+            break;
+
+        case 'auto_issue_letter':
+            if ($method !== 'POST') jsonResponse(['error' => 'Method not allowed'], 405);
+            $u = requireAuth($pdo);
+            requireRole($u, ['admin', 'sales', 'noc', 'finance'], 'Anda tidak memiliki hak menerbitkan surat resmi.');
+            handleAutoIssueLetter($pdo, $u, readJsonInput());
+            break;
+
+        case 'customize_letter':
+            if ($method !== 'POST') jsonResponse(['error' => 'Method not allowed'], 405);
+            $u = requireAuth($pdo);
+            requireRole($u, ['admin', 'sales', 'noc', 'finance'], 'Anda tidak memiliki hak mengubah isi surat.');
+            handleCustomizeLetter($pdo, $u, readJsonInput());
+            break;
+
+        case 'issue_pricelist':
+            if ($method !== 'POST') jsonResponse(['error' => 'Method not allowed'], 405);
+            $u = requireAuth($pdo);
+            requireRole($u, ['admin', 'sales', 'finance'], 'Hanya Admin, Sales, atau Finance yang dapat menerbitkan List Harga.');
+            handleIssuePricelist($pdo, $u, readJsonInput());
+            break;
+
+        case 'reset_letter_preset':
+            if ($method !== 'POST') jsonResponse(['error' => 'Method not allowed'], 405);
+            $u = requireAuth($pdo);
+            requireRole($u, ['admin'], 'Hanya Admin yang dapat mereset template segmen default.');
+            handleResetLetterPreset($pdo, readJsonInput());
+            break;
+
+        case 'save_brand_logo':
+            if ($method !== 'POST') jsonResponse(['error' => 'Method not allowed'], 405);
+            $u = requireAuth($pdo);
+            requireRole($u, ['admin'], 'Hanya Admin / Manager yang dapat mengubah logo & identitas aplikasi.');
+            handleSaveBrandLogo($pdo, readJsonInput());
+            break;
+
+        case 'save_survey':
+            if ($method !== 'POST') jsonResponse(['error' => 'Method not allowed'], 405);
+            $u = requireAuth($pdo);
+            requireRole($u, ['admin', 'sales', 'noc'], 'Hanya Admin, NOC, atau Sales pemilik prospek yang dapat memperbarui hasil survei.');
+            handleSaveSurvey($pdo, $u, readJsonInput());
+            break;
+
+        case 'save_activation':
+            if ($method !== 'POST') jsonResponse(['error' => 'Method not allowed'], 405);
+            $u = requireAuth($pdo);
+            requireRole($u, ['admin', 'noc'], 'Hanya Tim NOC atau Admin yang dapat mengisi parameter aktivasi & mengaktifkan layanan.');
+            handleSaveActivation($pdo, $u, readJsonInput());
+            break;
+
+        case 'add_activity':
+            if ($method !== 'POST') jsonResponse(['error' => 'Method not allowed'], 405);
+            $u = requireAuth($pdo);
+            requireRole($u, ['admin', 'sales', 'noc', 'finance'], 'Akun pelanggan bersifat baca-saja.');
+            handleAddActivity($pdo, $u, readJsonInput());
+            break;
+
+        case 'import_prospect':
+            if ($method !== 'POST') jsonResponse(['error' => 'Method not allowed'], 405);
+            $u = requireAuth($pdo);
+            requireRole($u, ['admin', 'sales'], 'Hanya Admin atau Sales yang dapat mengimpor prospek.');
+            handleImportProspect($pdo, $u, readJsonInput());
+            break;
+
+        case 'import_prospects_bulk':
+            if ($method !== 'POST') jsonResponse(['error' => 'Method not allowed'], 405);
+            $u = requireAuth($pdo);
+            requireRole($u, ['admin', 'sales'], 'Hanya Admin atau Sales yang dapat mengimpor prospek massal.');
+            handleImportProspectsBulk($pdo, $u, readJsonInput());
+            break;
+
+        case 'save_directory_prospect':
+            if ($method !== 'POST') jsonResponse(['error' => 'Method not allowed'], 405);
+            $u = requireAuth($pdo);
+            requireRole($u, ['admin', 'sales'], 'Hanya Admin atau Sales yang dapat mengelola target direktori.');
+            handleSaveDirectoryProspect($pdo, $u, readJsonInput());
+            break;
+
+        case 'delete_directory_prospect':
+            if ($method !== 'POST') jsonResponse(['error' => 'Method not allowed'], 405);
+            $u = requireAuth($pdo);
+            requireRole($u, ['admin', 'sales'], 'Hanya Admin atau Sales pemilik target yang dapat menghapus target.');
+            handleDeleteDirectoryProspect($pdo, $u, readJsonInput());
+            break;
+
+        case 'import_csv_leads':
+            if ($method !== 'POST') jsonResponse(['error' => 'Method not allowed'], 405);
+            $u = requireAuth($pdo);
+            requireRole($u, ['admin', 'sales'], 'Hanya Admin atau Sales yang dapat mengimpor CSV.');
+            handleImportCsvLeads($pdo, $u, readJsonInput());
+            break;
+
+        case 'preview_letter':
+            if ($method !== 'POST') jsonResponse(['error' => 'Method not allowed'], 405);
+            $u = requireAuth($pdo);
+            requireRole($u, ['admin', 'sales', 'noc', 'finance'], 'Anda tidak memiliki hak membuat pratinjau surat.');
+            handlePreviewLetter($pdo, $u, readJsonInput());
+            break;
+
+        case 'save_letter':
+            if ($method !== 'POST') jsonResponse(['error' => 'Method not allowed'], 405);
+            $u = requireAuth($pdo);
+            requireRole($u, ['admin', 'sales', 'noc', 'finance'], 'Anda tidak memiliki hak menerbitkan surat.');
+            handleSaveLetter($pdo, $u, readJsonInput());
+            break;
+
+        case 'update_letter':
+            if ($method !== 'POST') jsonResponse(['error' => 'Method not allowed'], 405);
+            $u = requireAuth($pdo);
+            requireRole($u, ['admin', 'sales', 'noc', 'finance'], 'Anda tidak memiliki hak mengubah surat.');
+            handleUpdateLetter($pdo, $u, readJsonInput());
+            break;
+
+        case 'delete_letter':
+            if ($method !== 'POST') jsonResponse(['error' => 'Method not allowed'], 405);
+            $u = requireAuth($pdo);
+            requireRole($u, ['admin', 'sales'], 'Hanya Admin atau Sales pemilik prospek yang dapat menghapus arsip surat.');
+            handleDeleteLetter($pdo, $u, readJsonInput());
+            break;
+
+        case 'save_package':
+            if ($method !== 'POST') jsonResponse(['error' => 'Method not allowed'], 405);
+            $u = requireAuth($pdo);
+            requireRole($u, ['admin', 'finance'], 'Hanya Admin atau Finance yang dapat mengubah paket & harga modal/jual.');
+            handleSavePackage($pdo, readJsonInput());
+            break;
+
+        case 'delete_package':
+            if ($method !== 'POST') jsonResponse(['error' => 'Method not allowed'], 405);
+            $u = requireAuth($pdo);
+            requireRole($u, ['admin'], 'Hanya Admin / Manager yang dapat menghapus paket internet.');
+            handleDeletePackage($pdo, readJsonInput());
+            break;
+
+        case 'save_coverage':
+            if ($method !== 'POST') jsonResponse(['error' => 'Method not allowed'], 405);
+            $u = requireAuth($pdo);
+            requireRole($u, ['admin', 'noc'], 'Hanya Admin atau Tim NOC yang dapat mengelola area coverage POP.');
+            handleSaveCoverage($pdo, readJsonInput());
+            break;
+
+        case 'delete_coverage':
+            if ($method !== 'POST') jsonResponse(['error' => 'Method not allowed'], 405);
+            $u = requireAuth($pdo);
+            requireRole($u, ['admin', 'noc'], 'Hanya Admin atau Tim NOC yang dapat menghapus area coverage POP.');
+            handleDeleteCoverage($pdo, readJsonInput());
+            break;
+
+        case 'save_settings':
+            if ($method !== 'POST') jsonResponse(['error' => 'Method not allowed'], 405);
+            $u = requireAuth($pdo);
+            requireRole($u, ['admin'], 'Hanya Admin / Manager yang dapat mengubah pengaturan perusahaan.');
+            handleSaveSettings($pdo, readJsonInput());
+            break;
+
+        default:
+            jsonResponse(['error' => 'Unknown action'], 400);
+    }
+} catch (Throwable $e) {
+    jsonResponse(['error' => $e->getMessage()], 500);
+}
+
+function handleLogin(PDO $pdo, array $in): void
+{
+    $username = strtolower(trim((string)($in['username'] ?? '')));
+    $password = (string)($in['password'] ?? '');
+    if ($username === '' || $password === '') {
+        jsonResponse(['error' => 'Username dan password wajib diisi.'], 422);
+    }
+    $stmt = $pdo->prepare("SELECT * FROM users WHERE LOWER(username) = ?");
+    $stmt->execute([$username]);
+    $row = $stmt->fetch();
+    if (!$row || !password_verify($password, (string)$row['password_hash'])) {
+        jsonResponse(['error' => 'Username atau password tidak valid.'], 401);
+    }
+    if ((int)$row['is_active'] !== 1) {
+        jsonResponse(['error' => 'Akun Anda sedang dinonaktifkan oleh Admin.'], 403);
+    }
+    session_regenerate_id(true);
+    $_SESSION['user_id'] = (int)$row['id'];
+    jsonResponse(['ok' => true, 'user' => formatPublicUser($row)]);
+}
+
+function handleLogout(): void
+{
+    $_SESSION = [];
+    if (ini_get('session.use_cookies')) {
+        $p = session_get_cookie_params();
+        setcookie(session_name(), '', time() - 42000, $p['path'], $p['domain'], (bool)$p['secure'], (bool)$p['httponly']);
+    }
+    session_destroy();
+    jsonResponse(['ok' => true]);
+}
+
+function handleMe(PDO $pdo): void
+{
+    $user = getCurrentUser($pdo);
+    $s = $pdo->query("SELECT company_name, legal_name, brand_code, sidebar_logo_data, sidebar_show_text, primary_color FROM company_settings WHERE id = 1")->fetch() ?: [];
+    jsonResponse([
+        'ok' => true,
+        'authenticated' => (bool)$user,
+        'user' => $user,
+        'brand' => $s,
+    ]);
+}
+
+function handleListUsers(PDO $pdo): void
+{
+    $users = $pdo->query("
+        SELECT u.id, u.username, u.full_name, u.role, u.customer_id, u.is_active, u.created_at,
+               c.company_name AS customer_name,
+               (SELECT COUNT(*) FROM customers cx WHERE cx.assigned_user_id = u.id) AS assigned_count
+        FROM users u
+        LEFT JOIN customers c ON c.id = u.customer_id
+        ORDER BY CASE u.role
+            WHEN 'admin' THEN 1
+            WHEN 'sales' THEN 2
+            WHEN 'noc' THEN 3
+            WHEN 'finance' THEN 4
+            WHEN 'pelanggan' THEN 5
+            ELSE 6 END, u.id ASC
+    ")->fetchAll();
+    $customers = $pdo->query("SELECT id, lead_code, company_name, city FROM customers ORDER BY company_name ASC")->fetchAll();
+    jsonResponse(['ok' => true, 'users' => $users, 'customers' => $customers]);
+}
+
+function handleSaveUser(PDO $pdo, array $in): void
+{
+    $id = !empty($in['id']) ? (int)$in['id'] : null;
+    $username = strtolower(trim((string)($in['username'] ?? '')));
+    $fullName = trim((string)($in['full_name'] ?? ''));
+    $role = trim((string)($in['role'] ?? 'sales'));
+    $password = (string)($in['password'] ?? '');
+    $customerId = ($role === 'pelanggan' && !empty($in['customer_id'])) ? (int)$in['customer_id'] : null;
+    $isActive = array_key_exists('is_active', $in) ? (!empty($in['is_active']) ? 1 : 0) : 1;
+
+    if ($username === '' || $fullName === '') {
+        jsonResponse(['error' => 'Username dan Nama Lengkap wajib diisi.'], 422);
+    }
+    if (!preg_match('/^[a-z0-9._-]{3,32}$/', $username)) {
+        jsonResponse(['error' => 'Username hanya boleh berisi huruf kecil, angka, titik, garis bawah, atau strip (3–32 karakter).'], 422);
+    }
+    if (!in_array($role, ['admin', 'sales', 'noc', 'finance', 'pelanggan'], true)) {
+        jsonResponse(['error' => 'Role pengguna tidak valid.'], 422);
+    }
+    if ($role === 'pelanggan' && !$customerId) {
+        jsonResponse(['error' => 'Akun Portal Pelanggan wajib ditautkan ke salah satu Pelanggan.'], 422);
+    }
+
+    $now = date('Y-m-d H:i:s');
+    try {
+        if ($id) {
+            $oldStmt = $pdo->prepare("SELECT * FROM users WHERE id = ?");
+            $oldStmt->execute([$id]);
+            $old = $oldStmt->fetch();
+            if (!$old) jsonResponse(['error' => 'User tidak ditemukan.'], 404);
+
+            // Prevent locking out the last active admin
+            if ($old['role'] === 'admin' && ($role !== 'admin' || $isActive === 0)) {
+                $otherAdmins = (int)$pdo->query("SELECT COUNT(*) FROM users WHERE role = 'admin' AND is_active = 1 AND id != " . (int)$id)->fetchColumn();
+                if ($otherAdmins === 0) {
+                    jsonResponse(['error' => 'Harus menyisakan minimal 1 akun Admin aktif.'], 422);
+                }
+            }
+
+            if (trim($password) !== '') {
+                $pdo->prepare("
+                    UPDATE users SET username = ?, password_hash = ?, full_name = ?, role = ?, customer_id = ?, is_active = ?, updated_at = ?
+                    WHERE id = ?
+                ")->execute([$username, password_hash($password, PASSWORD_DEFAULT), $fullName, $role, $customerId, $isActive, $now, $id]);
+            } else {
+                $pdo->prepare("
+                    UPDATE users SET username = ?, full_name = ?, role = ?, customer_id = ?, is_active = ?, updated_at = ?
+                    WHERE id = ?
+                ")->execute([$username, $fullName, $role, $customerId, $isActive, $now, $id]);
+            }
+
+            if ($role === 'sales') {
+                $pdo->prepare("UPDATE customers SET assigned_sales = ? WHERE assigned_user_id = ?")->execute([$fullName, $id]);
+            }
+        } else {
+            if (strlen(trim($password)) < 4) {
+                jsonResponse(['error' => 'Password minimal 4 karakter untuk akun baru.'], 422);
+            }
+            $pdo->prepare("
+                INSERT INTO users (username, password_hash, full_name, role, customer_id, is_active, created_at, updated_at)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+            ")->execute([$username, password_hash($password, PASSWORD_DEFAULT), $fullName, $role, $customerId, $isActive, $now, $now]);
+        }
+    } catch (PDOException $e) {
+        if (str_contains($e->getMessage(), 'UNIQUE')) {
+            jsonResponse(['error' => "Username '{$username}' sudah digunakan."], 422);
+        }
+        throw $e;
+    }
+    jsonResponse(['ok' => true]);
+}
+
+function handleDeleteUser(PDO $pdo, array $currentUser, array $in): void
+{
+    $id = (int)($in['id'] ?? 0);
+    if ($id <= 0) jsonResponse(['error' => 'ID user tidak valid.'], 422);
+    if ($id === (int)$currentUser['id']) {
+        jsonResponse(['error' => 'Tidak dapat menghapus akun yang sedang Anda gunakan.'], 422);
+    }
+    $stmt = $pdo->prepare("SELECT role FROM users WHERE id = ?");
+    $stmt->execute([$id]);
+    $targetRole = $stmt->fetchColumn();
+    if (!$targetRole) jsonResponse(['error' => 'User tidak ditemukan.'], 404);
+    if ($targetRole === 'admin') {
+        $otherAdmins = (int)$pdo->query("SELECT COUNT(*) FROM users WHERE role = 'admin' AND is_active = 1 AND id != {$id}")->fetchColumn();
+        if ($otherAdmins === 0) {
+            jsonResponse(['error' => 'Tidak dapat menghapus satu-satunya akun Admin aktif.'], 422);
+        }
+    }
+    $pdo->prepare("DELETE FROM users WHERE id = ?")->execute([$id]);
+    jsonResponse(['ok' => true]);
+}
+
+function buildCustomerScopeSql(array $user, string $alias = 'c'): array
+{
+    $role = $user['role'];
+    if ($role === 'admin') {
+        return ['1=1', []];
+    }
+    if ($role === 'sales') {
+        return ["{$alias}.assigned_user_id = ?", [(int)$user['id']]];
+    }
+    if ($role === 'noc') {
+        return ["{$alias}.stage IN ('survei', 'penawaran', 'closing', 'aktivasi', 'aktif')", []];
+    }
+    if ($role === 'finance') {
+        return ["{$alias}.stage IN ('penawaran', 'closing', 'aktivasi', 'aktif')", []];
+    }
+    if ($role === 'pelanggan') {
+        $cid = (int)($user['customer_id'] ?? 0);
+        return $cid > 0 ? ["{$alias}.id = ?", [$cid]] : ['1=0', []];
+    }
+    return ['1=0', []];
+}
+
+function handleBootstrap(PDO $pdo, array $user): void
+{
+    $role = $user['role'];
+    $settings = $pdo->query("SELECT * FROM company_settings WHERE id = 1")->fetch() ?: [];
+
+    // Packages: hide Harga Modal (cost_price) from non-admin/non-finance roles
+    if ($role === 'pelanggan') {
+        $packages = [];
+    } else {
+        $packages = $pdo->query("SELECT * FROM service_packages ORDER BY segment, bandwidth_mbps ASC")->fetchAll();
+        if (!in_array($role, ['admin', 'finance'], true)) {
+            foreach ($packages as &$pkg) {
+                $pkg['cost_price'] = null;
+            }
+            unset($pkg);
+        }
+    }
+
+    $coverages = $role === 'pelanggan'
+        ? []
+        : $pdo->query("SELECT * FROM coverage_areas ORDER BY city, area_code ASC")->fetchAll();
+
+    [$custWhere, $custParams] = buildCustomerScopeSql($user, 'c');
+
+    $stmtCust = $pdo->prepare("
+        SELECT c.*,
+               p.name AS package_name, p.code AS package_code, p.sla_percent AS package_sla, p.service_type AS package_service_type,
+               p.otc_mode AS package_otc_mode, p.otc_per_meter AS package_otc_per_meter, p.otc_free_meters AS package_otc_free_meters, p.otc_price AS package_otc_base,
+               ca.area_code AS coverage_code, ca.area_name AS coverage_name, ca.pop_name AS coverage_pop,
+               ca.latitude AS coverage_lat, ca.longitude AS coverage_lng,
+               (SELECT COUNT(*) FROM letters l WHERE l.customer_id = c.id) AS letter_count,
+               (SELECT COUNT(*) FROM activities a WHERE a.customer_id = c.id) AS activity_count
+        FROM customers c
+        LEFT JOIN service_packages p ON p.id = c.package_id
+        LEFT JOIN coverage_areas ca ON ca.id = c.coverage_area_id
+        WHERE {$custWhere}
+        ORDER BY c.updated_at DESC, c.id DESC
+    ");
+    $stmtCust->execute($custParams);
+    $customers = $stmtCust->fetchAll();
+
+    if ($role === 'noc') {
+        foreach ($customers as &$cRow) {
+            $cRow['estimated_mrc'] = 0;
+            $cRow['estimated_otc'] = 0;
+            $cRow['discount_percent'] = 0;
+        }
+        unset($cRow);
+    }
+
+    $stmtAct = $pdo->prepare("
+        SELECT a.*, c.company_name, c.segment
+        FROM activities a
+        JOIN customers c ON c.id = a.customer_id
+        WHERE {$custWhere}
+        ORDER BY a.id DESC
+        LIMIT 500
+    ");
+    $stmtAct->execute($custParams);
+    $activities = $stmtAct->fetchAll();
+
+    $letterExtraWhere = $role === 'pelanggan'
+        ? " AND l.letter_type IN ('intro', 'pricelist', 'quotation', 'survey_result', 'pks', 'bast', 'invoice')"
+        : "";
+    $stmtLet = $pdo->prepare("
+        SELECT l.*, c.segment, c.pic_phone, c.pic_email, c.lead_code
+        FROM letters l
+        JOIN customers c ON c.id = l.customer_id
+        WHERE {$custWhere}{$letterExtraWhere}
+        ORDER BY l.id DESC
+    ");
+    $stmtLet->execute($custParams);
+    $letters = $stmtLet->fetchAll();
+
+    if ($role === 'admin') {
+        $directory = $pdo->query("
+            SELECT pd.*, ca.area_code, ca.pop_name, ca.latitude AS coverage_lat, ca.longitude AS coverage_lng
+            FROM prospect_directory pd
+            LEFT JOIN coverage_areas ca ON ca.id = pd.coverage_area_id
+            ORDER BY pd.id ASC
+        ")->fetchAll();
+    } elseif ($role === 'sales') {
+        $stmtDir = $pdo->prepare("
+            SELECT pd.*, ca.area_code, ca.pop_name, ca.latitude AS coverage_lat, ca.longitude AS coverage_lng
+            FROM prospect_directory pd
+            LEFT JOIN coverage_areas ca ON ca.id = pd.coverage_area_id
+            WHERE pd.owner_user_id IS NULL OR pd.owner_user_id = ?
+            ORDER BY pd.id ASC
+        ");
+        $stmtDir->execute([(int)$user['id']]);
+        $directory = $stmtDir->fetchAll();
+    } else {
+        $directory = [];
+    }
+
+    $salesUsers = [];
+    if ($role === 'admin') {
+        $salesUsers = $pdo->query("SELECT id, username, full_name, role FROM users WHERE role IN ('sales', 'admin') AND is_active = 1 ORDER BY role DESC, full_name ASC")->fetchAll();
+    }
+
+    $defaultSegmentPitches = [];
+    foreach (['Sekolah', 'Hotel', 'Perusahaan Swasta', 'Mitra Reseller', 'POP'] as $segName) {
+        $defaultSegmentPitches[$segName] = getSegmentPitchLines($segName);
+    }
+
+    jsonResponse([
+        'ok' => true,
+        'user' => $user,
+        'sales_users' => $salesUsers,
+        'settings' => $settings,
+        'packages' => $packages,
+        'coverages' => $coverages,
+        'customers' => $customers,
+        'activities' => $activities,
+        'letters' => $letters,
+        'directory' => $directory,
+        'default_segment_pitches' => $defaultSegmentPitches,
+    ]);
+}
+
+function handleSaveCustomer(PDO $pdo, array $user, array $in): void
+{
+    $id = isset($in['id']) && $in['id'] !== '' ? (int)$in['id'] : null;
+    $existing = null;
+    if ($id) {
+        $existing = assertCustomerAccess($pdo, $user, $id);
+    }
+    $companyName = trim((string)($in['company_name'] ?? ''));
+    $picName = trim((string)($in['pic_name'] ?? ''));
+    $picPhone = trim((string)($in['pic_phone'] ?? ''));
+    $address = trim((string)($in['address'] ?? ''));
+    $city = trim((string)($in['city'] ?? ''));
+
+    if ($companyName === '' || $picName === '' || $picPhone === '') {
+        jsonResponse(['error' => 'Nama Instansi/Perusahaan, Nama PIC, dan No. Telepon wajib diisi.'], 422);
+    }
+
+    $segment = (string)($in['segment'] ?? 'Perusahaan Swasta');
+    $coverageId = !empty($in['coverage_area_id']) ? (int)$in['coverage_area_id'] : null;
+    $packageId = !empty($in['package_id']) ? (int)$in['package_id'] : null;
+    $bw = (int)($in['bandwidth_need_mbps'] ?? 100);
+    $mrc = (float)($in['estimated_mrc'] ?? 0);
+    $otc = (float)($in['estimated_otc'] ?? 0);
+    $installMode = in_array((string)($in['install_otc_mode'] ?? 'flat'), ['flat', 'per_meter'], true)
+        ? (string)$in['install_otc_mode']
+        : 'flat';
+    $installCableM = max(0, (int)($in['install_cable_m'] ?? 0));
+    $installRatePerM = max(0, (float)($in['install_rate_per_m'] ?? 0));
+    $installFreeM = max(0, (int)($in['install_free_m'] ?? 0));
+    $installBaseOtc = max(0, (float)($in['install_base_otc'] ?? 0));
+
+    // Auto-fill MRC/OTC from package if zero
+    if ($packageId && ($mrc <= 0 || $otc <= 0)) {
+        $stmtP = $pdo->prepare("SELECT * FROM service_packages WHERE id = ?");
+        $stmtP->execute([$packageId]);
+        if ($pkg = $stmtP->fetch()) {
+            if ($mrc <= 0) $mrc = (float)$pkg['mrc_price'];
+            if ($bw <= 0) $bw = (int)$pkg['bandwidth_mbps'];
+            if ($otc <= 0) {
+                $pkgMode = (string)($pkg['otc_mode'] ?? 'flat');
+                if ($pkgMode === 'per_meter') {
+                    $installMode = 'per_meter';
+                    $installBaseOtc = (float)($pkg['otc_price'] ?? 0);
+                    $installRatePerM = (float)($pkg['otc_per_meter'] ?? 0);
+                    $installFreeM = (int)($pkg['otc_free_meters'] ?? 0);
+                    $cable = $installCableM > 0 ? $installCableM : (int)($pkg['otc_default_meters'] ?? 150);
+                    $installCableM = $cable;
+                    $otc = $installBaseOtc + max(0, $cable - $installFreeM) * $installRatePerM;
+                } else {
+                    $otc = (float)$pkg['otc_price'];
+                }
+            }
+        }
+    } elseif ($installMode === 'per_meter') {
+        $otc = max(0, $installBaseOtc + max(0, $installCableM - $installFreeM) * $installRatePerM);
+    }
+
+    $now = date('Y-m-d H:i:s');
+    $stage = (string)($in['stage'] ?? 'prospek');
+    $scaleLabel = trim((string)($in['scale_metric_label'] ?? ''));
+    if ($scaleLabel === '') {
+        $scaleLabel = match ($segment) {
+            'Sekolah' => 'Jumlah Siswa & Guru',
+            'Hotel' => 'Jumlah Kamar',
+            'Mitra Reseller' => 'Jumlah Pelanggan Aktif',
+            'POP' => 'Kapasitas Link / OLT POP',
+            default => 'Jumlah Karyawan',
+        };
+    }
+
+    $settings = $pdo->query("SELECT brand_code FROM company_settings WHERE id = 1")->fetch();
+    $brandCode = $settings['brand_code'] ?? 'ISP';
+    $today = date('Y-m-d');
+
+    // Enforce sales ownership: Sales can only create/own records under their own user ID; Admin can assign to any Sales/Admin user.
+    if ($user['role'] === 'admin') {
+        $assignedUserId = !empty($in['assigned_user_id']) ? (int)$in['assigned_user_id'] : ($existing ? (int)($existing['assigned_user_id'] ?? $user['id']) : (int)$user['id']);
+        $uStmt = $pdo->prepare("SELECT full_name FROM users WHERE id = ?");
+        $uStmt->execute([$assignedUserId]);
+        $uFullName = (string)($uStmt->fetchColumn() ?: '');
+        $assignedSalesName = trim((string)($in['assigned_sales'] ?? '')) ?: ($uFullName ?: $user['full_name']);
+        if ($uFullName !== '' && !empty($in['assigned_user_id'])) {
+            $assignedSalesName = $uFullName;
+        }
+    } else {
+        $assignedUserId = (int)$user['id'];
+        $assignedSalesName = (string)$user['full_name'];
+    }
+
+    if ($id) {
+        $closingDate = $existing['closing_date'] ?? '';
+        $activationDate = $existing['activation_date'] ?? '';
+        $cid = $existing['customer_cid'] ?? '';
+
+        if (in_array($stage, ['closing', 'aktivasi', 'aktif'], true) && $closingDate === '') {
+            $closingDate = $today;
+        }
+        if (in_array($stage, ['aktivasi', 'aktif'], true) && $cid === '') {
+            $cid = generateCustomerCid($pdo, $brandCode, $segment);
+        }
+        if ($stage === 'aktif' && $activationDate === '') {
+            $activationDate = $today;
+        }
+
+        $stmt = $pdo->prepare("
+            UPDATE customers SET
+                company_name = ?, segment = ?, sub_segment = ?, pic_name = ?, pic_title = ?, pic_phone = ?, pic_email = ?,
+                address = ?, city = ?, district = ?, postal_code = ?, latitude = ?, longitude = ?,
+                scale_metric_label = ?, scale_metric_value = ?,
+                current_isp = ?, lead_source = ?, assigned_sales = ?, assigned_user_id = ?, stage = ?, coverage_area_id = ?, package_id = ?,
+                bandwidth_need_mbps = ?, estimated_mrc = ?, estimated_otc = ?,
+                install_otc_mode = ?, install_cable_m = ?, install_rate_per_m = ?, install_free_m = ?, install_base_otc = ?,
+                discount_percent = ?, contract_months = ?,
+                priority = ?, next_followup_date = ?, po_number = ?, closing_date = ?, activation_date = ?, customer_cid = ?,
+                notes = ?, updated_at = ?
+            WHERE id = ?
+        ");
+        $stmt->execute([
+            $companyName, $segment, trim((string)($in['sub_segment'] ?? '')),
+            $picName, trim((string)($in['pic_title'] ?? '')), $picPhone, trim((string)($in['pic_email'] ?? '')),
+            $address ?: '-', $city ?: '-', trim((string)($in['district'] ?? '')), trim((string)($in['postal_code'] ?? '')),
+            parseNullableCoord($in['latitude'] ?? null), parseNullableCoord($in['longitude'] ?? null),
+            $scaleLabel, (int)($in['scale_metric_value'] ?? 0),
+            trim((string)($in['current_isp'] ?? '')), trim((string)($in['lead_source'] ?? 'Cold Hunting')),
+            $assignedSalesName, $assignedUserId,
+            $stage, $coverageId, $packageId,
+            $bw, $mrc, $otc,
+            $installMode, $installCableM, $installRatePerM, $installFreeM, $installBaseOtc,
+            (float)($in['discount_percent'] ?? 0), (int)($in['contract_months'] ?? 12),
+            (string)($in['priority'] ?? 'sedang'), trim((string)($in['next_followup_date'] ?? '')),
+            trim((string)($in['po_number'] ?? '')), $closingDate, $activationDate, $cid,
+            trim((string)($in['notes'] ?? '')), $now, $id
+        ]);
+        // Keep matching prospect_directory row synced if it came from Target Direktori
+        $oldName = trim((string)($existing['company_name'] ?? ''));
+        if ($oldName !== '') {
+            $pdo->prepare("
+                UPDATE prospect_directory SET
+                    name = ?, segment = ?, sub_segment = ?, city = ?, district = ?, address = ?,
+                    est_scale_value = ?, est_bandwidth_mbps = ?, phone_hint = ?, pic_hint = ?,
+                    latitude = ?, longitude = ?, is_imported = 1, owner_user_id = COALESCE(owner_user_id, ?)
+                WHERE LOWER(name) = LOWER(?)
+            ")->execute([
+                $companyName, $segment, trim((string)($in['sub_segment'] ?? '')),
+                $city ?: '-', trim((string)($in['district'] ?? '')), $address ?: '-',
+                (int)($in['scale_metric_value'] ?? 0), $bw, $picPhone, $picName,
+                parseNullableCoord($in['latitude'] ?? null), parseNullableCoord($in['longitude'] ?? null),
+                $assignedUserId, $oldName,
+            ]);
+        }
+        jsonResponse(['ok' => true, 'id' => $id, 'message' => 'Data pelanggan berhasil diperbarui.']);
+    } else {
+        $leadCode = generateLeadCode($pdo);
+        $defaultChecklist = json_encode(['fo_pull' => false, 'splicing' => false, 'router_config' => false, 'speedtest' => false, 'bast_signed' => false]);
+        $closingDate = in_array($stage, ['closing', 'aktivasi', 'aktif'], true) ? $today : '';
+        $cid = in_array($stage, ['aktivasi', 'aktif'], true) ? generateCustomerCid($pdo, $brandCode, $segment) : '';
+        $activationDate = $stage === 'aktif' ? $today : '';
+
+        $stmt = $pdo->prepare("
+            INSERT INTO customers (
+                lead_code, company_name, segment, sub_segment, pic_name, pic_title, pic_phone, pic_email,
+                address, city, district, postal_code, latitude, longitude, scale_metric_label, scale_metric_value,
+                current_isp, lead_source, assigned_sales, assigned_user_id, stage, coverage_area_id, package_id,
+                bandwidth_need_mbps, estimated_mrc, estimated_otc,
+                install_otc_mode, install_cable_m, install_rate_per_m, install_free_m, install_base_otc,
+                discount_percent, contract_months,
+                priority, next_followup_date, po_number, closing_date, activation_date, customer_cid,
+                activation_checklist, notes, created_at, updated_at
+            ) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
+        ");
+        $stmt->execute([
+            $leadCode, $companyName, $segment, trim((string)($in['sub_segment'] ?? '')),
+            $picName, trim((string)($in['pic_title'] ?? '')), $picPhone, trim((string)($in['pic_email'] ?? '')),
+            $address ?: '-', $city ?: '-', trim((string)($in['district'] ?? '')), trim((string)($in['postal_code'] ?? '')),
+            parseNullableCoord($in['latitude'] ?? null), parseNullableCoord($in['longitude'] ?? null),
+            $scaleLabel, (int)($in['scale_metric_value'] ?? 0),
+            trim((string)($in['current_isp'] ?? '')), trim((string)($in['lead_source'] ?? 'Cold Hunting')),
+            $assignedSalesName, $assignedUserId,
+            $stage, $coverageId, $packageId,
+            $bw, $mrc, $otc,
+            $installMode, $installCableM, $installRatePerM, $installFreeM, $installBaseOtc,
+            (float)($in['discount_percent'] ?? 0), (int)($in['contract_months'] ?? 12),
+            (string)($in['priority'] ?? 'sedang'), trim((string)($in['next_followup_date'] ?? '')),
+            trim((string)($in['po_number'] ?? '')), $closingDate, $activationDate, $cid,
+            $defaultChecklist, trim((string)($in['notes'] ?? '')),
+            $now, $now
+        ]);
+        $newId = (int)$pdo->lastInsertId();
+        $pdo->prepare("UPDATE prospect_directory SET is_imported = 1, owner_user_id = COALESCE(owner_user_id, ?) WHERE LOWER(name) = LOWER(?) AND is_imported = 0")
+            ->execute([$assignedUserId, $companyName]);
+        $pdo->prepare("INSERT INTO activities (customer_id, activity_type, title, description, outcome, created_by) VALUES (?,?,?,?,?,?)")
+            ->execute([$newId, 'Catatan', 'Prospek Baru Terdaftar (' . $leadCode . ')', 'Prospek segmen ' . $segment . ' ditambahkan ke pipeline.', 'Tahap ' . $stage, $assignedSalesName]);
+        jsonResponse(['ok' => true, 'id' => $newId, 'lead_code' => $leadCode, 'message' => 'Prospek baru berhasil ditambahkan.']);
+    }
+}
+
+function handleDeleteCustomer(PDO $pdo, array $user, array $in): void
+{
+    $id = (int)($in['id'] ?? 0);
+    $row = assertCustomerAccess($pdo, $user, $id);
+    $name = $row['company_name'] ?? '';
+    $pdo->prepare("DELETE FROM customers WHERE id = ?")->execute([$id]);
+    if ($name) {
+        $pdo->prepare("UPDATE prospect_directory SET is_imported = 0 WHERE name = ?")->execute([$name]);
+    }
+    jsonResponse(['ok' => true]);
+}
+
+function handleDeleteCustomersBulk(PDO $pdo, array $in): void
+{
+    $ids = $in['ids'] ?? [];
+    $cleanIds = is_array($ids) ? array_values(array_unique(array_filter(array_map('intval', $ids), fn($v) => $v > 0))) : [];
+    if (count($cleanIds) === 0) jsonResponse(['error' => 'Pilih minimal satu pelanggan'], 422);
+
+    $placeholders = implode(',', array_fill(0, count($cleanIds), '?'));
+    $namesStmt = $pdo->prepare("SELECT company_name FROM customers WHERE id IN ({$placeholders})");
+    $namesStmt->execute($cleanIds);
+    $names = $namesStmt->fetchAll(PDO::FETCH_COLUMN);
+
+    $pdo->prepare("DELETE FROM customers WHERE id IN ({$placeholders})")->execute($cleanIds);
+    if ($names) {
+        $dirPh = implode(',', array_fill(0, count($names), '?'));
+        $pdo->prepare("UPDATE prospect_directory SET is_imported = 0 WHERE name IN ({$dirPh})")->execute($names);
+    }
+    jsonResponse(['ok' => true, 'deleted' => count($cleanIds)]);
+}
+
+function applyCustomerStageMove(PDO $pdo, array $row, string $stage, string $brandCode, string $note = ''): string
+{
+    $closingDate = $row['closing_date'];
+    $activationDate = $row['activation_date'];
+    $cid = $row['customer_cid'];
+    $today = date('Y-m-d');
+    $followup = (string)($row['next_followup_date'] ?? '');
+    $surveyStatus = (string)($row['survey_status'] ?? 'belum');
+    $surveyDate = (string)($row['survey_date'] ?? '');
+
+    if (in_array($stage, ['closing', 'aktivasi', 'aktif'], true) && empty($closingDate)) {
+        $closingDate = $today;
+    }
+    if (in_array($stage, ['aktivasi', 'aktif'], true) && empty($cid)) {
+        $cid = generateCustomerCid($pdo, $brandCode, $row['segment']);
+    }
+    if ($stage === 'aktif' && empty($activationDate)) {
+        $activationDate = $today;
+    }
+
+    // Auto-schedule smart follow-up & survey readiness
+    if (in_array($stage, ['aktif', 'batal'], true)) {
+        $followup = '';
+    } elseif ($followup === '' || $followup < $today) {
+        $daysAhead = in_array($stage, ['survei', 'closing', 'aktivasi'], true) ? 1 : 2;
+        $followup = date('Y-m-d', strtotime("+{$daysAhead} days"));
+    }
+    if ($stage === 'survei' && $surveyStatus === 'belum') {
+        $surveyStatus = 'terjadwal';
+        if ($surveyDate === '') $surveyDate = $today;
+    }
+
+    $pdo->prepare("UPDATE customers SET stage = ?, closing_date = ?, activation_date = ?, customer_cid = ?, next_followup_date = ?, survey_status = ?, survey_date = ?, updated_at = ? WHERE id = ?")
+        ->execute([$stage, $closingDate, $activationDate, $cid, $followup, $surveyStatus, $surveyDate, date('Y-m-d H:i:s'), $row['id']]);
+
+    $stageNames = [
+        'prospek' => 'Prospek / Pencarian',
+        'kualifikasi' => 'Kualifikasi & Follow-up',
+        'survei' => 'Survei Lokasi',
+        'penawaran' => 'Penawaran Resmi',
+        'closing' => 'Closing / Kontrak',
+        'aktivasi' => 'Proses Aktivasi',
+        'aktif' => 'Aktif & BAST Selesai',
+        'batal' => 'Batal / Lost',
+    ];
+    $actType = match ($stage) {
+        'survei' => 'Survei',
+        'penawaran' => 'Penawaran',
+        'closing' => 'Closing',
+        'aktivasi', 'aktif' => 'Aktivasi',
+        default => 'Catatan',
+    };
+    $pdo->prepare("INSERT INTO activities (customer_id, activity_type, title, description, outcome, created_by) VALUES (?,?,?,?,?,?)")
+        ->execute([$row['id'], $actType, 'Perpindahan Tahap -> ' . ($stageNames[$stage] ?? $stage), $note ?: 'Status pipeline & jadwal follow-up otomatis diperbarui.', $stageNames[$stage] ?? $stage, $row['assigned_sales'] ?: 'Sales Corporate']);
+
+    return (string)$cid;
+}
+
+function issueAutoLetterForCustomer(PDO $pdo, int $customerId, ?string $letterType = null): array
+{
+    $stmtC = $pdo->prepare("SELECT * FROM customers WHERE id = ?");
+    $stmtC->execute([$customerId]);
+    $customer = $stmtC->fetch();
+    if (!$customer) jsonResponse(['error' => 'Pelanggan tidak ditemukan'], 404);
+
+    if (!$letterType) {
+        $stage = (string)($customer['stage'] ?? 'prospek');
+        $letterType = match ($stage) {
+            'survei' => ($customer['survey_status'] ?? '') === 'layak' ? 'survey_result' : 'survey_request',
+            'penawaran' => 'quotation',
+            'closing' => 'pks',
+            'aktivasi' => 'spk_activation',
+            'aktif' => 'bast',
+            default => 'intro',
+        };
+    }
+
+    $package = null;
+    if (!empty($customer['package_id'])) {
+        $stmtP = $pdo->prepare("SELECT * FROM service_packages WHERE id = ?");
+        $stmtP->execute([(int)$customer['package_id']]);
+        $package = $stmtP->fetch() ?: null;
+    }
+
+    $company = $pdo->query("SELECT * FROM company_settings WHERE id = 1")->fetch() ?: [];
+    $letterDate = date('Y-m-d');
+    $validUntil = date('Y-m-d', strtotime('+14 days'));
+    $letterNumber = generateLetterNumber($pdo, $letterType, $company['brand_code'] ?? 'VGC', $letterDate);
+    $built = buildProfessionalLetter($letterType, $company, $customer, $package, null, $letterNumber, $letterDate, $validUntil, '');
+
+    $now = date('Y-m-d H:i:s');
+    $pdo->prepare("
+        INSERT INTO letters (
+            customer_id, letter_type, letter_number, subject, recipient_name, recipient_title,
+            recipient_company, letter_date, valid_until, status, content_html, metadata_json,
+            created_by, created_at, updated_at
+        ) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
+    ")->execute([
+        $customerId, $letterType, $letterNumber, $built['subject'],
+        $customer['pic_name'], $customer['pic_title'] ?? '', $customer['company_name'],
+        $letterDate, $validUntil, 'final', $built['html'], json_encode(['auto_issued' => true]),
+        $customer['assigned_sales'] ?: 'Sales Corporate', $now, $now,
+    ]);
+    $letterId = (int)$pdo->lastInsertId();
+
+    $pdo->prepare("INSERT INTO activities (customer_id, activity_type, title, description, outcome, created_by) VALUES (?,?,?,?,?,?)")
+        ->execute([$customerId, 'Penawaran', "Terbit Surat Otomatis ({$letterNumber})", $built['subject'], 'Tersimpan di Arsip', $customer['assigned_sales'] ?: 'Sales Corporate']);
+
+    return [
+        'letter_id' => $letterId,
+        'letter_number' => $letterNumber,
+        'letter_type' => $letterType,
+        'subject' => $built['subject'],
+    ];
+}
+
+function extractLetterOverrides(array $in): array
+{
+    $bulletsRaw = $in['bullets'] ?? null;
+    $bullets = [];
+    if (is_array($bulletsRaw)) {
+        $bullets = array_values(array_filter(array_map('trim', $bulletsRaw), fn($v) => $v !== ''));
+    } elseif (is_string($bulletsRaw) && trim($bulletsRaw) !== '') {
+        $bullets = array_values(array_filter(array_map('trim', preg_split('/\r\n|\r|\n/', $bulletsRaw)), fn($v) => $v !== ''));
+    }
+    return [
+        'subject' => trim((string)($in['subject'] ?? '')),
+        'highlight_title' => trim((string)($in['highlight_title'] ?? '')),
+        'intro_paragraph' => trim((string)($in['intro_paragraph'] ?? '')),
+        'bullets' => $bullets,
+        'custom_notes' => trim((string)($in['custom_notes'] ?? '')),
+    ];
+}
+
+function saveSegmentLetterPreset(PDO $pdo, string $segment, array $overrides, string $customerName): void
+{
+    $curRaw = (string)($pdo->query("SELECT custom_letter_presets FROM company_settings WHERE id = 1")->fetchColumn() ?: '{}');
+    $presets = json_decode($curRaw, true);
+    if (!is_array($presets)) $presets = [];
+
+    $subjTpl = '';
+    if ($overrides['subject'] !== '') {
+        $subjTpl = $customerName !== ''
+            ? str_ireplace($customerName, '{pelanggan}', $overrides['subject'])
+            : $overrides['subject'];
+    }
+    $hlTpl = '';
+    if ($overrides['highlight_title'] !== '') {
+        $hlTpl = $customerName !== ''
+            ? str_ireplace($customerName, '{pelanggan}', $overrides['highlight_title'])
+            : $overrides['highlight_title'];
+    }
+
+    $presets[$segment] = [
+        'subject_template' => $subjTpl,
+        'highlight_title' => $hlTpl,
+        'intro_paragraph' => $overrides['intro_paragraph'],
+        'bullets' => $overrides['bullets'],
+    ];
+
+    $pdo->prepare("UPDATE company_settings SET custom_letter_presets = ?, updated_at = ? WHERE id = 1")
+        ->execute([json_encode($presets, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES), date('Y-m-d H:i:s')]);
+}
+
+function handleCustomizeLetter(PDO $pdo, array $user, array $in): void
+{
+    $letterId = !empty($in['letter_id']) ? (int)$in['letter_id'] : 0;
+    $customerId = !empty($in['customer_id']) ? (int)$in['customer_id'] : 0;
+    $existingLetter = null;
+
+    if ($letterId > 0) {
+        $stmtL = $pdo->prepare("SELECT * FROM letters WHERE id = ?");
+        $stmtL->execute([$letterId]);
+        $existingLetter = $stmtL->fetch();
+        if (!$existingLetter) jsonResponse(['error' => 'Arsip surat tidak ditemukan'], 404);
+        $customerId = (int)$existingLetter['customer_id'];
+    }
+
+    $customer = assertCustomerAccess($pdo, $user, $customerId);
+    $letterType = trim((string)($in['letter_type'] ?? ($existingLetter['letter_type'] ?? 'intro')));
+    if (!canIssueLetterType($user['role'], $letterType)) {
+        jsonResponse(['error' => 'Role Anda tidak berhak menerbitkan/mengatur jenis surat ini.'], 403);
+    }
+
+    $overrides = extractLetterOverrides($in);
+    if (!empty($in['save_segment_default'])) {
+        requireRole($user, ['admin'], 'Hanya Admin yang dapat mengubah default template segmen.');
+        $targetSeg = trim((string)($in['segment'] ?? ($customer['segment'] ?? 'Perusahaan Swasta')));
+        saveSegmentLetterPreset($pdo, $targetSeg, $overrides, (string)$customer['company_name']);
+    }
+
+    $package = null;
+    if (!empty($customer['package_id'])) {
+        $stmtP = $pdo->prepare("SELECT * FROM service_packages WHERE id = ?");
+        $stmtP->execute([(int)$customer['package_id']]);
+        $package = $stmtP->fetch() ?: null;
+    }
+
+    $company = $pdo->query("SELECT * FROM company_settings WHERE id = 1")->fetch() ?: [];
+    $letterDate = trim((string)($in['letter_date'] ?? ($existingLetter['letter_date'] ?? date('Y-m-d'))));
+    $validUntil = trim((string)($in['valid_until'] ?? ($existingLetter['valid_until'] ?? date('Y-m-d', strtotime($letterDate . ' +14 days')))));
+    $letterNumber = $existingLetter['letter_number'] ?? generateLetterNumber($pdo, $letterType, $company['brand_code'] ?? 'VGC', $letterDate);
+
+    $built = buildProfessionalLetter($letterType, $company, $customer, $package, null, $letterNumber, $letterDate, $validUntil, $overrides['custom_notes'], $overrides);
+    $metaJson = json_encode(['auto_issued' => true, 'overrides' => $overrides], JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
+    $now = date('Y-m-d H:i:s');
+
+    if ($existingLetter) {
+        $pdo->prepare("
+            UPDATE letters SET
+                letter_type = ?, subject = ?, letter_date = ?, valid_until = ?,
+                content_html = ?, metadata_json = ?, updated_at = ?
+            WHERE id = ?
+        ")->execute([$letterType, $built['subject'], $letterDate, $validUntil, $built['html'], $metaJson, $now, $letterId]);
+        $finalId = $letterId;
+    } else {
+        $pdo->prepare("
+            INSERT INTO letters (
+                customer_id, letter_type, letter_number, subject, recipient_name, recipient_title,
+                recipient_company, letter_date, valid_until, status, content_html, metadata_json,
+                created_by, created_at, updated_at
+            ) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
+        ")->execute([
+            $customerId, $letterType, $letterNumber, $built['subject'],
+            $customer['pic_name'], $customer['pic_title'] ?? '', $customer['company_name'],
+            $letterDate, $validUntil, 'final', $built['html'], $metaJson,
+            $customer['assigned_sales'] ?: 'Sales Corporate', $now, $now,
+        ]);
+        $finalId = (int)$pdo->lastInsertId();
+        $pdo->prepare("INSERT INTO activities (customer_id, activity_type, title, description, outcome, created_by) VALUES (?,?,?,?,?,?)")
+            ->execute([$customerId, 'Penawaran', "Terbit Surat Custom ({$letterNumber})", $built['subject'], 'Tersimpan di Arsip', $customer['assigned_sales'] ?: 'Sales Corporate']);
+    }
+
+    jsonResponse([
+        'ok' => true,
+        'letter_id' => $finalId,
+        'letter_number' => $letterNumber,
+        'subject' => $built['subject'],
+        'html' => $built['html'],
+    ]);
+}
+
+function handleResetLetterPreset(PDO $pdo, array $in): void
+{
+    $segment = trim((string)($in['segment'] ?? ''));
+    $curRaw = (string)($pdo->query("SELECT custom_letter_presets FROM company_settings WHERE id = 1")->fetchColumn() ?: '{}');
+    $presets = json_decode($curRaw, true);
+    if (!is_array($presets)) $presets = [];
+    if ($segment !== '' && isset($presets[$segment])) {
+        unset($presets[$segment]);
+    } elseif ($segment === '__all__') {
+        $presets = [];
+    }
+    $pdo->prepare("UPDATE company_settings SET custom_letter_presets = ?, updated_at = ? WHERE id = 1")
+        ->execute([json_encode($presets, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES), date('Y-m-d H:i:s')]);
+    jsonResponse(['ok' => true]);
+}
+
+function handleSaveBrandLogo(PDO $pdo, array $in): void
+{
+    $logoData = trim((string)($in['sidebar_logo_data'] ?? ''));
+    if ($logoData !== '' && !str_starts_with($logoData, 'data:image/') && !preg_match('#^(assets/|https?://)#i', $logoData)) {
+        jsonResponse(['error' => 'Format gambar logo tidak valid'], 422);
+    }
+    if (strlen($logoData) > 2 * 1024 * 1024) {
+        jsonResponse(['error' => 'Ukuran gambar logo maksimal 2 MB'], 422);
+    }
+    $showText = !empty($in['sidebar_show_text']) ? 1 : 0;
+    $companyName = trim((string)($in['company_name'] ?? 'VIRUZS'));
+    $brandCode = strtoupper(substr(trim((string)($in['brand_code'] ?? 'VGC')), 0, 6)) ?: 'ISP';
+
+    $pdo->prepare("
+        UPDATE company_settings SET
+            sidebar_logo_data = ?, sidebar_show_text = ?,
+            company_name = ?, brand_code = ?, updated_at = ?
+        WHERE id = 1
+    ")->execute([$logoData, $showText, $companyName, $brandCode, date('Y-m-d H:i:s')]);
+
+    jsonResponse(['ok' => true]);
+}
+
+function handleAutoIssueLetter(PDO $pdo, array $user, array $in): void
+{
+    $customerId = (int)($in['customer_id'] ?? 0);
+    $custRow = assertCustomerAccess($pdo, $user, $customerId);
+    $type = !empty($in['letter_type']) ? (string)$in['letter_type'] : null;
+    if ($type !== null && !canIssueLetterType($user['role'], $type)) {
+        jsonResponse(['error' => 'Role Anda tidak berhak menerbitkan jenis surat ini.'], 403);
+    }
+    $res = issueAutoLetterForCustomer($pdo, $customerId, $type);
+    jsonResponse(['ok' => true] + $res);
+}
+
+function handleIssuePricelist(PDO $pdo, array $user, array $in): void
+{
+    $customerId = !empty($in['customer_id']) ? (int)$in['customer_id'] : 0;
+    $packageIds = is_array($in['package_ids'] ?? null)
+        ? array_values(array_filter(array_map('intval', $in['package_ids']), fn($v) => $v > 0))
+        : [];
+
+    if ($packageIds) {
+        $placeholders = implode(',', array_fill(0, count($packageIds), '?'));
+        $stmtP = $pdo->prepare("SELECT * FROM service_packages WHERE id IN ($placeholders) ORDER BY bandwidth_mbps ASC, mrc_price ASC");
+        $stmtP->execute($packageIds);
+        $packages = $stmtP->fetchAll();
+    } else {
+        $packages = $pdo->query("SELECT * FROM service_packages WHERE is_active = 1 ORDER BY bandwidth_mbps ASC, mrc_price ASC")->fetchAll();
+    }
+    if (!$packages) {
+        jsonResponse(['error' => 'Pilih minimal 1 paket internet untuk list harga'], 422);
+    }
+
+    $customer = null;
+    if ($customerId > 0) {
+        $customer = assertCustomerAccess($pdo, $user, $customerId);
+    } else {
+        $recCompany = trim((string)($in['recipient_company'] ?? '')) ?: 'Calon Pelanggan Korporat';
+        $recName = trim((string)($in['recipient_name'] ?? '')) ?: 'Pimpinan / Bagian Pengadaan';
+        $customer = [
+            'id' => 0,
+            'company_name' => $recCompany,
+            'pic_name' => $recName,
+            'pic_title' => 'Pengambil Keputusan / IT Procurement',
+            'address' => trim((string)($in['recipient_address'] ?? '')) ?: 'Di Tempat',
+            'city' => trim((string)($in['recipient_city'] ?? '')) ?: 'Indonesia',
+            'segment' => 'Perusahaan Swasta',
+            'bandwidth_need_mbps' => 0,
+            'contract_months' => 12,
+            'discount_percent' => 0,
+            'assigned_sales' => 'Sales Corporate',
+        ];
+    }
+
+    $company = $pdo->query("SELECT * FROM company_settings WHERE id = 1")->fetch() ?: [];
+    $letterDate = trim((string)($in['letter_date'] ?? date('Y-m-d')));
+    $validUntil = trim((string)($in['valid_until'] ?? date('Y-m-d', strtotime($letterDate . ' +14 days'))));
+    $includePpn = !array_key_exists('include_ppn', $in) || !empty($in['include_ppn']);
+    $discountPct = max(0.0, min(50.0, (float)($in['discount_pct'] ?? 0)));
+    $customNotes = trim((string)($in['custom_notes'] ?? ''));
+
+    $otcMode = trim((string)($in['otc_mode'] ?? 'package'));
+    if (!in_array($otcMode, ['package', 'flat', 'per_meter'], true)) {
+        $otcMode = 'package';
+    }
+    $rawCustomOtc = is_array($in['custom_otc_map'] ?? null) ? $in['custom_otc_map'] : [];
+    $customOtcMap = [];
+    foreach ($rawCustomOtc as $k => $v) {
+        $pkgKey = (int)$k;
+        if ($pkgKey > 0 && is_numeric($v)) {
+            $customOtcMap[(string)$pkgKey] = max(0.0, (float)$v);
+        }
+    }
+    $overrides = [
+        'subject' => trim((string)($in['subject'] ?? '')),
+        'pricelist_packages' => $packages,
+        'include_ppn' => $includePpn,
+        'discount_pct' => $discountPct,
+        'otc_mode' => $otcMode,
+        'otc_flat' => max(0.0, (float)($in['otc_flat'] ?? 0)),
+        'otc_rate_per_m' => max(0.0, (float)($in['otc_rate_per_m'] ?? 15000)),
+        'otc_free_m' => max(0, (int)($in['otc_free_m'] ?? 0)),
+        'otc_est_m' => max(0, (int)($in['otc_est_m'] ?? 150)),
+        'show_otc_ppn' => !array_key_exists('show_otc_ppn', $in) || !empty($in['show_otc_ppn']),
+        'custom_otc_map' => $customOtcMap,
+    ];
+
+    $previewOnly = !empty($in['preview_only']);
+    $letterNumber = $previewOnly
+        ? ('PREVIEW/' . getLetterTypeMeta('pricelist')['code'] . '-' . strtoupper($company['brand_code'] ?? 'VGC'))
+        : generateLetterNumber($pdo, 'pricelist', $company['brand_code'] ?? 'VGC', $letterDate);
+    $built = buildProfessionalLetter('pricelist', $company, $customer, $packages[0] ?? null, null, $letterNumber, $letterDate, $validUntil, $customNotes, $overrides);
+
+    if ($customerId > 0 && !$previewOnly) {
+        $now = date('Y-m-d H:i:s');
+        $metaJson = json_encode(['auto_issued' => true, 'package_ids' => $packageIds, 'include_ppn' => $includePpn, 'discount_pct' => $discountPct]);
+        $pdo->prepare("
+            INSERT INTO letters (
+                customer_id, letter_type, letter_number, subject, recipient_name, recipient_title,
+                recipient_company, letter_date, valid_until, status, content_html, metadata_json,
+                created_by, created_at, updated_at
+            ) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
+        ")->execute([
+            $customerId, 'pricelist', $letterNumber, $built['subject'],
+            $customer['pic_name'], $customer['pic_title'] ?? '', $customer['company_name'],
+            $letterDate, $validUntil, 'final', $built['html'], $metaJson,
+            $customer['assigned_sales'] ?: 'Sales Corporate', $now, $now,
+        ]);
+        $letterId = (int)$pdo->lastInsertId();
+
+        $pdo->prepare("INSERT INTO activities (customer_id, activity_type, title, description, outcome, created_by) VALUES (?,?,?,?,?,?)")
+            ->execute([$customerId, 'Penawaran', "Terbit List Harga ({$letterNumber})", $built['subject'] . ' (' . count($packages) . ' paket)', 'Tersimpan di Arsip', $customer['assigned_sales'] ?: 'Sales Corporate']);
+
+        jsonResponse([
+            'ok' => true,
+            'saved' => true,
+            'letter_id' => $letterId,
+            'letter_number' => $letterNumber,
+            'subject' => $built['subject'],
+            'html' => $built['html'],
+        ]);
+    }
+
+    jsonResponse([
+        'ok' => true,
+        'saved' => false,
+        'letter_number' => $letterNumber,
+        'subject' => $built['subject'],
+        'recipient_name' => $customer['pic_name'],
+        'recipient_company' => $customer['company_name'],
+        'html' => $built['html'],
+    ]);
+}
+
+function handlePipelineAutoSweep(PDO $pdo, array $user): void
+{
+    $packages = $pdo->query("SELECT * FROM service_packages ORDER BY bandwidth_mbps ASC")->fetchAll();
+    if ($user['role'] === 'sales') {
+        $stCust = $pdo->prepare("SELECT * FROM customers WHERE stage NOT IN ('aktif','batal') AND assigned_user_id = ?");
+        $stCust->execute([(int)$user['id']]);
+        $customers = $stCust->fetchAll();
+    } else {
+        $customers = $pdo->query("SELECT * FROM customers WHERE stage NOT IN ('aktif','batal')")->fetchAll();
+    }
+    $today = date('Y-m-d');
+    $now = date('Y-m-d H:i:s');
+    $pkgMatched = 0;
+    $fuUpdated = 0;
+    $prioUpdated = 0;
+
+    foreach ($customers as $c) {
+        $updates = [];
+        $params = [];
+        $mrc = (float)($c['estimated_mrc'] ?? 0);
+        $bw = (int)($c['bandwidth_need_mbps'] ?? 100);
+
+        if (empty($c['package_id']) && count($packages) > 0) {
+            $segPool = array_values(array_filter($packages, fn($p) => $p['segment'] === $c['segment']));
+            $pool = count($segPool) ? $segPool : $packages;
+            $chosen = null;
+            foreach ($pool as $p) {
+                if ((int)$p['bandwidth_mbps'] >= $bw) {
+                    $chosen = $p;
+                    break;
+                }
+            }
+            if (!$chosen) $chosen = end($pool);
+            if ($chosen) {
+                $updates[] = "package_id = ?";
+                $params[] = (int)$chosen['id'];
+                if ($mrc <= 0) {
+                    $mrc = (float)$chosen['mrc_price'];
+                    $updates[] = "estimated_mrc = ?";
+                    $params[] = $mrc;
+                }
+                if ((float)($c['estimated_otc'] ?? 0) <= 0) {
+                    $otc = ($chosen['otc_mode'] ?? 'flat') === 'per_meter'
+                        ? ((float)$chosen['otc_price'] + max(0, ((int)($chosen['otc_default_meters'] ?? 150)) - ((int)($chosen['otc_free_meters'] ?? 0))) * (float)$chosen['otc_per_meter'])
+                        : (float)$chosen['otc_price'];
+                    $updates[] = "estimated_otc = ?";
+                    $params[] = $otc;
+                }
+                $pkgMatched++;
+            }
+        }
+
+        if (empty($c['next_followup_date']) || $c['next_followup_date'] < $today) {
+            $nextFu = date('Y-m-d', strtotime('+1 day'));
+            $updates[] = "next_followup_date = ?";
+            $params[] = $nextFu;
+            $fuUpdated++;
+        }
+
+        $targetPrio = ($mrc >= 10000000 || $bw >= 500) ? 'tinggi' : (($mrc >= 4000000 || $bw >= 150) ? 'sedang' : 'rendah');
+        if (($c['priority'] ?? '') !== $targetPrio) {
+            $updates[] = "priority = ?";
+            $params[] = $targetPrio;
+            $prioUpdated++;
+        }
+
+        if (count($updates) > 0) {
+            $updates[] = "updated_at = ?";
+            $params[] = $now;
+            $params[] = (int)$c['id'];
+            $pdo->prepare("UPDATE customers SET " . implode(', ', $updates) . " WHERE id = ?")->execute($params);
+        }
+    }
+
+    jsonResponse([
+        'ok' => true,
+        'scanned' => count($customers),
+        'pkg_matched' => $pkgMatched,
+        'followup_updated' => $fuUpdated,
+        'priority_updated' => $prioUpdated,
+    ]);
+}
+
+function handleMoveStage(PDO $pdo, array $user, array $in): void
+{
+    $id = (int)($in['id'] ?? 0);
+    $stage = (string)($in['stage'] ?? '');
+    $validStages = ['prospek', 'kualifikasi', 'survei', 'penawaran', 'closing', 'aktivasi', 'aktif', 'batal'];
+    if ($id <= 0 || !in_array($stage, $validStages, true)) {
+        jsonResponse(['error' => 'Data stage tidak valid'], 422);
+    }
+
+    $row = assertCustomerAccess($pdo, $user, $id);
+    if ($user['role'] === 'noc' && !in_array($stage, ['survei', 'aktivasi', 'aktif'], true)) {
+        jsonResponse(['error' => 'Tim NOC hanya dapat memindahkan tahap ke Survei, Aktivasi, atau Aktif.'], 403);
+    }
+
+    $settings = $pdo->query("SELECT brand_code FROM company_settings WHERE id = 1")->fetch();
+    $brandCode = $settings['brand_code'] ?? 'ISP';
+    $cid = applyCustomerStageMove($pdo, $row, $stage, $brandCode, trim((string)($in['note'] ?? '')));
+
+    $letterInfo = null;
+    if (!empty($in['auto_letter']) && $stage !== 'batal') {
+        $letterInfo = issueAutoLetterForCustomer($pdo, $id);
+    }
+
+    jsonResponse(['ok' => true, 'customer_cid' => $cid, 'letter' => $letterInfo]);
+}
+
+function handleMoveStagesBulk(PDO $pdo, array $user, array $in): void
+{
+    $ids = $in['ids'] ?? [];
+    $stage = (string)($in['stage'] ?? '');
+    $validStages = ['prospek', 'kualifikasi', 'survei', 'penawaran', 'closing', 'aktivasi', 'aktif', 'batal'];
+    $cleanIds = is_array($ids) ? array_values(array_unique(array_filter(array_map('intval', $ids), fn($v) => $v > 0))) : [];
+    if (count($cleanIds) === 0 || !in_array($stage, $validStages, true)) {
+        jsonResponse(['error' => 'Pilih pelanggan dan tahap tujuan yang valid'], 422);
+    }
+
+    $settings = $pdo->query("SELECT brand_code FROM company_settings WHERE id = 1")->fetch();
+    $brandCode = $settings['brand_code'] ?? 'ISP';
+
+    $placeholders = implode(',', array_fill(0, count($cleanIds), '?'));
+    $stmt = $pdo->prepare("SELECT * FROM customers WHERE id IN ({$placeholders})");
+    $stmt->execute($cleanIds);
+    $rows = $stmt->fetchAll();
+
+    $updated = 0;
+    foreach ($rows as $row) {
+        if (!canAccessCustomer($user, $row)) {
+            continue;
+        }
+        applyCustomerStageMove($pdo, $row, $stage, $brandCode, trim((string)($in['note'] ?? 'Pembaruan tahap massal.')));
+        $updated++;
+    }
+    if ($updated === 0) {
+        jsonResponse(['error' => 'Tidak ada pelanggan yang Anda miliki pada pilihan tersebut.'], 403);
+    }
+    jsonResponse(['ok' => true, 'updated' => $updated]);
+}
+
+function handleSaveSurvey(PDO $pdo, array $user, array $in): void
+{
+    $id = (int)($in['id'] ?? 0);
+    $custRow = assertCustomerAccess($pdo, $user, $id);
+
+    $surveyStatus = (string)($in['survey_status'] ?? 'terjadwal');
+    $surveyDate = trim((string)($in['survey_date'] ?? date('Y-m-d')));
+    $distance = (int)($in['survey_odp_distance_m'] ?? 0);
+    $notes = trim((string)($in['survey_notes'] ?? ''));
+    $covId = !empty($in['coverage_area_id']) ? (int)$in['coverage_area_id'] : null;
+    $lat = array_key_exists('latitude', $in) ? parseNullableCoord($in['latitude']) : null;
+    $lng = array_key_exists('longitude', $in) ? parseNullableCoord($in['longitude']) : null;
+
+    $otcUpdateSql = "";
+    $extraOtcParams = [];
+    if ($custRow && ($custRow['install_otc_mode'] ?? 'flat') === 'per_meter' && $distance > 0) {
+        $baseOtc = (float)($custRow['install_base_otc'] ?? 0);
+        $ratePerM = (float)($custRow['install_rate_per_m'] ?? 0);
+        $freeM = (int)($custRow['install_free_m'] ?? 0);
+        $recalcOtc = max(0, $baseOtc + max(0, $distance - $freeM) * $ratePerM);
+        $otcUpdateSql = ", install_cable_m = ?, estimated_otc = ?";
+        $extraOtcParams = [$distance, $recalcOtc];
+    }
+
+    $pdo->prepare("
+        UPDATE customers SET
+            survey_status = ?, survey_date = ?, survey_odp_distance_m = ?, survey_notes = ?,
+            coverage_area_id = COALESCE(?, coverage_area_id),
+            latitude = COALESCE(?, latitude),
+            longitude = COALESCE(?, longitude),
+            stage = CASE WHEN stage IN ('prospek','kualifikasi') THEN 'survei' ELSE stage END{$otcUpdateSql},
+            updated_at = ?
+        WHERE id = ?
+    ")->execute(array_merge(
+        [$surveyStatus, $surveyDate, $distance, $notes, $covId, $lat, $lng],
+        $extraOtcParams,
+        [date('Y-m-d H:i:s'), $id]
+    ));
+
+    $coordStr = ($lat !== null && $lng !== null) ? " Koordinat: {$lat}, {$lng}." : "";
+    $pdo->prepare("INSERT INTO activities (customer_id, activity_type, title, description, outcome, created_by) VALUES (?,?,?,?,?,?)")
+        ->execute([$id, 'Survei', 'Update Survei Teknis (' . strtoupper($surveyStatus) . ')', "Tarikan Kabel FO: {$distance}m.{$coordStr} " . $notes, $surveyStatus, $user['full_name']]);
+
+    jsonResponse(['ok' => true]);
+}
+
+function handleSaveActivation(PDO $pdo, array $user, array $in): void
+{
+    $id = (int)($in['id'] ?? 0);
+    $row = assertCustomerAccess($pdo, $user, $id);
+
+    $settings = $pdo->query("SELECT brand_code FROM company_settings WHERE id = 1")->fetch();
+    $cid = trim((string)($in['customer_cid'] ?? ''));
+    if ($cid === '') {
+        $cid = $row['customer_cid'] ?: generateCustomerCid($pdo, $settings['brand_code'] ?? 'ISP', $row['segment']);
+    }
+
+    $markActive = !empty($in['mark_active']);
+    $newStage = $markActive ? 'aktif' : ($row['stage'] === 'closing' ? 'aktivasi' : $row['stage']);
+    $actDate = trim((string)($in['activation_date'] ?? ''));
+    if ($markActive && $actDate === '') {
+        $actDate = date('Y-m-d');
+    }
+
+    $checklist = is_array($in['activation_checklist'] ?? null)
+        ? json_encode($in['activation_checklist'])
+        : ($row['activation_checklist'] ?: '{}');
+
+    $pdo->prepare("
+        UPDATE customers SET
+            customer_cid = ?, po_number = ?, ip_address = ?, vlan_id = ?, router_sn = ?,
+            speedtest_down_mbps = ?, speedtest_up_mbps = ?, latency_ms = ?,
+            activation_date = ?, activation_checklist = ?, stage = ?, updated_at = ?
+        WHERE id = ?
+    ")->execute([
+        $cid,
+        trim((string)($in['po_number'] ?? $row['po_number'])),
+        trim((string)($in['ip_address'] ?? '')),
+        trim((string)($in['vlan_id'] ?? '')),
+        trim((string)($in['router_sn'] ?? '')),
+        (float)($in['speedtest_down_mbps'] ?? 0),
+        (float)($in['speedtest_up_mbps'] ?? 0),
+        (float)($in['latency_ms'] ?? 0),
+        $actDate,
+        $checklist,
+        $newStage,
+        date('Y-m-d H:i:s'),
+        $id
+    ]);
+
+    $title = $markActive ? "Closing Aktivasi Selesai (CID: {$cid})" : "Update Progress Aktivasi NOC";
+    $desc = "IP: " . ($in['ip_address'] ?? '-') . " | VLAN: " . ($in['vlan_id'] ?? '-') . " | Speedtest: " . ($in['speedtest_down_mbps'] ?? 0) . "/" . ($in['speedtest_up_mbps'] ?? 0) . " Mbps";
+    $pdo->prepare("INSERT INTO activities (customer_id, activity_type, title, description, outcome, created_by) VALUES (?,?,?,?,?,?)")
+        ->execute([$id, 'Aktivasi', $title, $desc, $markActive ? 'Aktif & RFS' : 'Provisioning', 'Tim NOC']);
+
+    jsonResponse(['ok' => true, 'customer_cid' => $cid, 'stage' => $newStage]);
+}
+
+function handleAddActivity(PDO $pdo, array $user, array $in): void
+{
+    $customerId = (int)($in['customer_id'] ?? 0);
+    $title = trim((string)($in['title'] ?? ''));
+    if ($customerId <= 0 || $title === '') {
+        jsonResponse(['error' => 'Pelanggan dan judul aktivitas wajib diisi'], 422);
+    }
+    assertCustomerAccess($pdo, $user, $customerId);
+
+    $pdo->prepare("INSERT INTO activities (customer_id, activity_type, title, description, outcome, created_by) VALUES (?,?,?,?,?,?)")
+        ->execute([
+            $customerId,
+            trim((string)($in['activity_type'] ?? 'Telepon')),
+            $title,
+            trim((string)($in['description'] ?? '')),
+            trim((string)($in['outcome'] ?? '')),
+            $user['full_name'],
+        ]);
+
+    if (!empty($in['next_followup_date']) && in_array($user['role'], ['admin', 'sales'], true)) {
+        $pdo->prepare("UPDATE customers SET next_followup_date = ?, updated_at = ? WHERE id = ?")
+            ->execute([trim((string)$in['next_followup_date']), date('Y-m-d H:i:s'), $customerId]);
+    }
+    jsonResponse(['ok' => true]);
+}
+
+function insertCustomerFromDirectoryRow(PDO $pdo, array $dir, ?array $user = null): array
+{
+    $pkgStmt = $pdo->prepare("
+        SELECT * FROM service_packages
+        WHERE (segment = ? OR segment = 'Semua Segmen') AND is_active = 1
+        ORDER BY (CASE WHEN segment = ? THEN 0 ELSE 1 END), (CASE WHEN bandwidth_mbps >= ? THEN 0 ELSE 1 END), ABS(bandwidth_mbps - ?) ASC
+        LIMIT 1
+    ");
+    $pkgStmt->execute([$dir['segment'], $dir['segment'], $dir['est_bandwidth_mbps'], $dir['est_bandwidth_mbps']]);
+    $pkg = $pkgStmt->fetch();
+    if (!$pkg) {
+        $pkgFallback = $pdo->prepare("
+            SELECT * FROM service_packages
+            WHERE is_active = 1
+            ORDER BY (CASE WHEN bandwidth_mbps >= ? THEN 0 ELSE 1 END), ABS(bandwidth_mbps - ?) ASC
+            LIMIT 1
+        ");
+        $pkgFallback->execute([$dir['est_bandwidth_mbps'], $dir['est_bandwidth_mbps']]);
+        $pkg = $pkgFallback->fetch();
+    }
+
+    $leadCode = generateLeadCode($pdo);
+    $now = date('Y-m-d H:i:s');
+    $defaultChecklist = json_encode(['fo_pull' => false, 'splicing' => false, 'router_config' => false, 'speedtest' => false, 'bast_signed' => false]);
+
+    $picTitleDefault = match ($dir['segment']) {
+        'Sekolah' => 'Kepala Sekolah / Wakasek Sarpras',
+        'Hotel' => 'General Manager / IT Manager',
+        'Mitra Reseller' => 'Owner / Direktur Mitra Reseller',
+        'POP' => 'NOC Engineer / Penanggung Jawab POP',
+        default => 'IT Manager / Procurement',
+    };
+    $picName = trim((string)($dir['pic_hint'] ?? '')) ?: $picTitleDefault;
+
+    $assignedUid = $user ? (int)$user['id'] : null;
+    $assignedName = $user ? (string)$user['full_name'] : 'Tim Sales Corporate';
+
+    $installMode = ($pkg && ($pkg['otc_mode'] ?? 'flat') === 'per_meter') ? 'per_meter' : 'flat';
+    $installCableM = $installMode === 'per_meter' ? (int)($pkg['otc_default_meters'] ?? 150) : 0;
+    $installRatePerM = $installMode === 'per_meter' ? (float)($pkg['otc_per_meter'] ?? 0) : 0;
+    $installFreeM = $installMode === 'per_meter' ? (int)($pkg['otc_free_meters'] ?? 0) : 0;
+    $installBaseOtc = $installMode === 'per_meter' ? (float)($pkg['otc_price'] ?? 0) : 0;
+    $estOtc = $pkg
+        ? ($installMode === 'per_meter'
+            ? max(0, $installBaseOtc + max(0, $installCableM - $installFreeM) * $installRatePerM)
+            : (float)$pkg['otc_price'])
+        : 2000000;
+
+    $pdo->prepare("
+        INSERT INTO customers (
+            lead_code, company_name, segment, sub_segment, pic_name, pic_title, pic_phone,
+            address, city, district, latitude, longitude, scale_metric_label, scale_metric_value,
+            lead_source, assigned_sales, assigned_user_id, stage, coverage_area_id, package_id, bandwidth_need_mbps,
+            estimated_mrc, estimated_otc, install_otc_mode, install_cable_m, install_rate_per_m, install_free_m, install_base_otc,
+            contract_months, priority, next_followup_date,
+            activation_checklist, notes, created_at, updated_at
+        ) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
+    ")->execute([
+        $leadCode, $dir['name'], $dir['segment'], $dir['sub_segment'],
+        $picName, $picTitleDefault, $dir['phone_hint'] ?: '0812-0000-0000',
+        $dir['address'], $dir['city'], $dir['district'], $dir['latitude'], $dir['longitude'],
+        $dir['est_scale_label'], $dir['est_scale_value'],
+        'Smart Lead Finder', $assignedName, $assignedUid, 'prospek', $dir['coverage_area_id'],
+        $pkg ? $pkg['id'] : null, $dir['est_bandwidth_mbps'],
+        $pkg ? $pkg['mrc_price'] : 3500000, $estOtc, $installMode, $installCableM, $installRatePerM, $installFreeM, $installBaseOtc,
+        $pkg ? $pkg['contract_months'] : 12, 'sedang', date('Y-m-d', strtotime('+2 days')),
+        $defaultChecklist, 'Diimpor dari Pencarian Target Pelanggan (' . $dir['est_scale_value'] . ' ' . $dir['est_scale_label'] . ').',
+        $now, $now
+    ]);
+    $newId = (int)$pdo->lastInsertId();
+
+    $pdo->prepare("UPDATE prospect_directory SET is_imported = 1, owner_user_id = COALESCE(owner_user_id, ?) WHERE id = ?")
+        ->execute([$assignedUid, $dir['id']]);
+    $pdo->prepare("INSERT INTO activities (customer_id, activity_type, title, description, outcome, created_by) VALUES (?,?,?,?,?,?)")
+        ->execute([$newId, 'Catatan', 'Prospek Diimpor dari Lead Finder', 'Rekomendasi paket: ' . ($pkg['name'] ?? 'Custom'), 'Siap dihubungi', $assignedName]);
+
+    return ['customer_id' => $newId, 'lead_code' => $leadCode];
+}
+
+function handleImportProspect(PDO $pdo, array $user, array $in): void
+{
+    $dirId = (int)($in['directory_id'] ?? 0);
+    $stmt = $pdo->prepare("SELECT * FROM prospect_directory WHERE id = ?");
+    $stmt->execute([$dirId]);
+    $dir = $stmt->fetch();
+    if (!$dir) jsonResponse(['error' => 'Data target direktori tidak ditemukan'], 404);
+    if ((int)($dir['is_imported'] ?? 0) === 1) {
+        jsonResponse(['error' => 'Target ini sudah masuk ke Prospek.'], 422);
+    }
+    if ($user['role'] === 'sales' && !empty($dir['owner_user_id']) && (int)$dir['owner_user_id'] !== (int)$user['id']) {
+        jsonResponse(['error' => 'Target direktori ini milik sales lain.'], 403);
+    }
+
+    $res = insertCustomerFromDirectoryRow($pdo, $dir, $user);
+    jsonResponse(['ok' => true, 'customer_id' => $res['customer_id'], 'lead_code' => $res['lead_code']]);
+}
+
+function handleImportProspectsBulk(PDO $pdo, array $user, array $in): void
+{
+    $ids = $in['directory_ids'] ?? [];
+    if (!is_array($ids) || count($ids) === 0) {
+        jsonResponse(['error' => 'Pilih minimal satu target untuk dimasukkan ke Pipeline'], 422);
+    }
+    $cleanIds = array_values(array_unique(array_filter(array_map('intval', $ids), fn($v) => $v > 0)));
+    if (count($cleanIds) === 0) {
+        jsonResponse(['error' => 'ID target tidak valid'], 422);
+    }
+
+    $placeholders = implode(',', array_fill(0, count($cleanIds), '?'));
+    $stmt = $pdo->prepare("SELECT * FROM prospect_directory WHERE id IN ({$placeholders}) AND is_imported = 0");
+    $stmt->execute($cleanIds);
+    $rows = $stmt->fetchAll();
+
+    $imported = 0;
+    $leadCodes = [];
+    foreach ($rows as $dir) {
+        if ($user['role'] === 'sales' && !empty($dir['owner_user_id']) && (int)$dir['owner_user_id'] !== (int)$user['id']) {
+            continue;
+        }
+        $res = insertCustomerFromDirectoryRow($pdo, $dir, $user);
+        $imported++;
+        $leadCodes[] = $res['lead_code'];
+    }
+    jsonResponse(['ok' => true, 'imported' => $imported, 'lead_codes' => $leadCodes]);
+}
+
+function handleImportCsvLeads(PDO $pdo, array $user, array $in): void
+{
+    $rows = $in['rows'] ?? [];
+    if (!is_array($rows) || count($rows) === 0) {
+        jsonResponse(['error' => 'Tidak ada baris data untuk diimpor'], 422);
+    }
+    $imported = 0;
+    $now = date('Y-m-d H:i:s');
+    $defaultChecklist = json_encode(['fo_pull' => false, 'splicing' => false, 'router_config' => false, 'speedtest' => false, 'bast_signed' => false]);
+
+    $stmt = $pdo->prepare("
+        INSERT INTO customers (
+            lead_code, company_name, segment, pic_name, pic_phone, pic_email,
+            address, city, latitude, longitude, bandwidth_need_mbps, estimated_mrc, estimated_otc,
+            lead_source, assigned_sales, assigned_user_id, stage, activation_checklist, created_at, updated_at
+        ) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
+    ");
+
+    foreach ($rows as $idx => $r) {
+        $name = trim((string)($r['company_name'] ?? ''));
+        if ($name === '') continue;
+        // Skip header row if included
+        if ($idx === 0 && in_array(strtolower($name), ['nama instansi', 'company_name', 'nama', 'instansi', 'perusahaan'], true)) {
+            continue;
+        }
+        $seg = trim((string)($r['segment'] ?? 'Perusahaan Swasta'));
+        if (stripos($seg, 'sekolah') !== false || stripos($seg, 'kampus') !== false) {
+            $seg = 'Sekolah';
+        } elseif (stripos($seg, 'hotel') !== false || stripos($seg, 'resort') !== false) {
+            $seg = 'Hotel';
+        } elseif (stripos($seg, 'reseller') !== false || stripos($seg, 'mitra') !== false) {
+            $seg = 'Mitra Reseller';
+        } elseif (strcasecmp($seg, 'pop') === 0 || stripos($seg, 'point of presence') !== false) {
+            $seg = 'POP';
+        } elseif (!in_array($seg, ['Sekolah', 'Hotel', 'Perusahaan Swasta', 'Mitra Reseller', 'POP'], true)) {
+            $seg = 'Perusahaan Swasta';
+        }
+        $stmt->execute([
+            generateLeadCode($pdo),
+            $name,
+            $seg,
+            trim((string)($r['pic_name'] ?? 'PIC Utama')),
+            trim((string)($r['pic_phone'] ?? '-')),
+            trim((string)($r['pic_email'] ?? '')),
+            trim((string)($r['address'] ?? '-')),
+            trim((string)($r['city'] ?? 'Jakarta')),
+            parseNullableCoord($r['latitude'] ?? null),
+            parseNullableCoord($r['longitude'] ?? null),
+            (int)($r['bandwidth_need_mbps'] ?? 100),
+            (float)($r['estimated_mrc'] ?? 3500000),
+            (float)($r['estimated_otc'] ?? 2000000),
+            'Import CSV',
+            $user['full_name'],
+            (int)$user['id'],
+            'prospek',
+            $defaultChecklist,
+            $now,
+            $now
+        ]);
+        $imported++;
+    }
+    jsonResponse(['ok' => true, 'imported' => $imported]);
+}
+
+function handlePreviewLetter(PDO $pdo, array $user, array $in): void
+{
+    $customerId = (int)($in['customer_id'] ?? 0);
+    $letterType = (string)($in['letter_type'] ?? 'quotation');
+    $letterDate = trim((string)($in['letter_date'] ?? date('Y-m-d')));
+    $validUntil = trim((string)($in['valid_until'] ?? date('Y-m-d', strtotime($letterDate . ' +14 days'))));
+    $customNotes = trim((string)($in['custom_notes'] ?? ''));
+
+    $customer = assertCustomerAccess($pdo, $user, $customerId);
+    if (!canIssueLetterType($user['role'], $letterType)) {
+        jsonResponse(['error' => 'Role Anda tidak berhak membuat pratinjau jenis surat ini.'], 403);
+    }
+
+    // Allow override bandwidth / mrc / otc / discount / package in preview
+    if (isset($in['bandwidth_need_mbps'])) $customer['bandwidth_need_mbps'] = (int)$in['bandwidth_need_mbps'];
+    if (isset($in['estimated_mrc'])) $customer['estimated_mrc'] = (float)$in['estimated_mrc'];
+    if (isset($in['estimated_otc'])) $customer['estimated_otc'] = (float)$in['estimated_otc'];
+    if (isset($in['discount_percent'])) $customer['discount_percent'] = (float)$in['discount_percent'];
+    if (isset($in['contract_months'])) $customer['contract_months'] = (int)$in['contract_months'];
+
+    $package = null;
+    $pkgId = !empty($in['package_id']) ? (int)$in['package_id'] : ($customer['package_id'] ? (int)$customer['package_id'] : null);
+    if ($pkgId) {
+        $stmtP = $pdo->prepare("SELECT * FROM service_packages WHERE id = ?");
+        $stmtP->execute([$pkgId]);
+        $package = $stmtP->fetch() ?: null;
+    }
+
+    $coverage = null;
+    if (!empty($customer['coverage_area_id'])) {
+        $stmtCov = $pdo->prepare("SELECT * FROM coverage_areas WHERE id = ?");
+        $stmtCov->execute([$customer['coverage_area_id']]);
+        $coverage = $stmtCov->fetch() ?: null;
+    }
+
+    $company = $pdo->query("SELECT * FROM company_settings WHERE id = 1")->fetch();
+    $letterNumber = trim((string)($in['letter_number'] ?? ''));
+    if ($letterNumber === '') {
+        $letterNumber = generateLetterNumber($pdo, $letterType, $company['brand_code'] ?? 'ISP', $letterDate);
+    }
+
+    $built = buildProfessionalLetter($letterType, $company, $customer, $package, $coverage, $letterNumber, $letterDate, $validUntil, $customNotes);
+
+    jsonResponse([
+        'ok' => true,
+        'letter_number' => $letterNumber,
+        'subject' => $built['subject'],
+        'html' => $built['html'],
+        'recipient_name' => $customer['pic_name'],
+        'recipient_title' => $customer['pic_title'],
+        'recipient_company' => $customer['company_name'],
+    ]);
+}
+
+function handleSaveLetter(PDO $pdo, array $user, array $in): void
+{
+    $customerId = (int)($in['customer_id'] ?? 0);
+    $letterType = (string)($in['letter_type'] ?? 'quotation');
+    $letterNumber = trim((string)($in['letter_number'] ?? ''));
+    $subject = trim((string)($in['subject'] ?? ''));
+    $contentHtml = (string)($in['content_html'] ?? '');
+    $letterDate = trim((string)($in['letter_date'] ?? date('Y-m-d')));
+
+    if ($customerId <= 0 || $subject === '' || $contentHtml === '') {
+        jsonResponse(['error' => 'Data surat tidak lengkap'], 422);
+    }
+
+    $customer = assertCustomerAccess($pdo, $user, $customerId);
+    if (!canIssueLetterType($user['role'], $letterType)) {
+        jsonResponse(['error' => 'Role Anda tidak berhak menerbitkan jenis surat ini.'], 403);
+    }
+
+    $company = $pdo->query("SELECT brand_code FROM company_settings WHERE id = 1")->fetch();
+    if ($letterNumber === '') {
+        $letterNumber = generateLetterNumber($pdo, $letterType, $company['brand_code'] ?? 'ISP', $letterDate);
+    }
+
+    // Ensure unique letter number
+    $check = $pdo->prepare("SELECT id FROM letters WHERE letter_number = ?");
+    $check->execute([$letterNumber]);
+    if ($check->fetch()) {
+        $letterNumber = generateLetterNumber($pdo, $letterType, $company['brand_code'] ?? 'ISP', $letterDate);
+    }
+
+    $now = date('Y-m-d H:i:s');
+    $stmt = $pdo->prepare("
+        INSERT INTO letters (
+            customer_id, letter_type, letter_number, subject, recipient_name, recipient_title,
+            recipient_company, letter_date, valid_until, status, content_html, metadata_json,
+            created_by, created_at, updated_at
+        ) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
+    ");
+    $stmt->execute([
+        $customerId,
+        $letterType,
+        $letterNumber,
+        $subject,
+        trim((string)($in['recipient_name'] ?? $customer['pic_name'])),
+        trim((string)($in['recipient_title'] ?? $customer['pic_title'])),
+        trim((string)($in['recipient_company'] ?? $customer['company_name'])),
+        $letterDate,
+        trim((string)($in['valid_until'] ?? '')),
+        trim((string)($in['status'] ?? 'final')),
+        $contentHtml,
+        json_encode($in['metadata'] ?? []),
+        $customer['assigned_sales'] ?: 'Sales Corporate',
+        $now,
+        $now
+    ]);
+    $letterId = (int)$pdo->lastInsertId();
+
+    $meta = getLetterTypeMeta($letterType);
+    $pdo->prepare("INSERT INTO activities (customer_id, activity_type, title, description, outcome, created_by) VALUES (?,?,?,?,?,?)")
+        ->execute([$customerId, 'Penawaran', "Terbit {$meta['label']} ({$letterNumber})", $subject, 'Tersimpan di Arsip Surat', $customer['assigned_sales'] ?: 'Sales Corporate']);
+
+    jsonResponse(['ok' => true, 'id' => $letterId, 'letter_number' => $letterNumber]);
+}
+
+function handleUpdateLetter(PDO $pdo, array $user, array $in): void
+{
+    $id = (int)($in['id'] ?? 0);
+    if ($id <= 0) jsonResponse(['error' => 'ID surat tidak valid'], 422);
+
+    $stmtL = $pdo->prepare("SELECT * FROM letters WHERE id = ?");
+    $stmtL->execute([$id]);
+    $letterRow = $stmtL->fetch();
+    if (!$letterRow) jsonResponse(['error' => 'Surat tidak ditemukan'], 404);
+    assertCustomerAccess($pdo, $user, (int)$letterRow['customer_id']);
+    if (!canIssueLetterType($user['role'], (string)$letterRow['letter_type'])) {
+        jsonResponse(['error' => 'Role Anda tidak berhak mengubah isi/status surat ini.'], 403);
+    }
+
+    $fields = [];
+    $params = [];
+    if (isset($in['status'])) {
+        $fields[] = 'status = ?';
+        $params[] = (string)$in['status'];
+    }
+    if (isset($in['content_html'])) {
+        $fields[] = 'content_html = ?';
+        $params[] = (string)$in['content_html'];
+    }
+    if (isset($in['subject'])) {
+        $fields[] = 'subject = ?';
+        $params[] = (string)$in['subject'];
+    }
+    if (empty($fields)) jsonResponse(['ok' => true]);
+
+    $fields[] = 'updated_at = ?';
+    $params[] = date('Y-m-d H:i:s');
+    $params[] = $id;
+
+    $pdo->prepare("UPDATE letters SET " . implode(', ', $fields) . " WHERE id = ?")->execute($params);
+    jsonResponse(['ok' => true]);
+}
+
+function handleDeleteLetter(PDO $pdo, array $user, array $in): void
+{
+    $id = (int)($in['id'] ?? 0);
+    if ($id <= 0) jsonResponse(['error' => 'ID surat tidak valid'], 422);
+    $stmtL = $pdo->prepare("SELECT customer_id FROM letters WHERE id = ?");
+    $stmtL->execute([$id]);
+    $cid = (int)($stmtL->fetchColumn() ?: 0);
+    if ($cid <= 0) jsonResponse(['error' => 'Surat tidak ditemukan'], 404);
+    assertCustomerAccess($pdo, $user, $cid);
+    $pdo->prepare("DELETE FROM letters WHERE id = ?")->execute([$id]);
+    jsonResponse(['ok' => true]);
+}
+
+function handleSavePackage(PDO $pdo, array $in): void
+{
+    $id = !empty($in['id']) ? (int)$in['id'] : null;
+    $name = trim((string)($in['name'] ?? ''));
+    if ($name === '') {
+        jsonResponse(['error' => 'Nama paket wajib diisi'], 422);
+    }
+
+    $uploadMbps = max(1, (int)($in['upload_mbps'] ?? ($in['bandwidth_mbps'] ?? 100)));
+    $downloadMbps = max(1, (int)($in['download_mbps'] ?? ($in['bandwidth_mbps'] ?? 100)));
+    $bwMbps = max($downloadMbps, $uploadMbps);
+    $costPrice = max(0, (float)($in['cost_price'] ?? 0));
+    $mrcPrice = max(0, (float)($in['mrc_price'] ?? 0));
+    $ratio = $uploadMbps === $downloadMbps ? '1:1' : "{$uploadMbps}:{$downloadMbps}";
+
+    $code = strtoupper(trim((string)($in['code'] ?? '')));
+    if ($code === '' && $id) {
+        $stmtC = $pdo->prepare("SELECT code FROM service_packages WHERE id = ?");
+        $stmtC->execute([$id]);
+        $code = (string)($stmtC->fetchColumn() ?: '');
+    }
+    if ($code === '') {
+        $slug = strtoupper(preg_replace('/[^A-Za-z0-9]/', '', $name));
+        $prefix = substr($slug !== '' ? $slug : 'PKG', 0, 5);
+        $code = $prefix . '-' . random_int(100, 999);
+    }
+
+    try {
+        if ($id) {
+            $pdo->prepare("
+                UPDATE service_packages SET
+                    code = ?, name = ?, bandwidth_mbps = ?, upload_mbps = ?, download_mbps = ?,
+                    ratio = ?, cost_price = ?, mrc_price = ?
+                WHERE id = ?
+            ")->execute([
+                $code, $name, $bwMbps, $uploadMbps, $downloadMbps,
+                $ratio, $costPrice, $mrcPrice, $id
+            ]);
+        } else {
+            $pdo->prepare("
+                INSERT INTO service_packages (code, name, segment, service_type, bandwidth_mbps, upload_mbps, download_mbps, ratio, sla_percent, cost_price, mrc_price, otc_price, otc_mode, ip_public_count, contract_months, features)
+                VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
+            ")->execute([
+                $code, $name, (string)($in['segment'] ?? 'Semua Segmen'), 'Internet Fiber',
+                $bwMbps, $uploadMbps, $downloadMbps, $ratio, 99.5,
+                $costPrice, $mrcPrice, 0, 'flat', 1, 12, ''
+            ]);
+        }
+    } catch (PDOException $e) {
+        if (str_contains($e->getMessage(), 'UNIQUE')) {
+            $code .= '-' . random_int(10, 99);
+            if (!$id) {
+                $pdo->prepare("
+                    INSERT INTO service_packages (code, name, segment, service_type, bandwidth_mbps, upload_mbps, download_mbps, ratio, sla_percent, cost_price, mrc_price, otc_price, otc_mode, ip_public_count, contract_months, features)
+                    VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
+                ")->execute([
+                    $code, $name, (string)($in['segment'] ?? 'Semua Segmen'), 'Internet Fiber',
+                    $bwMbps, $uploadMbps, $downloadMbps, $ratio, 99.5,
+                    $costPrice, $mrcPrice, 0, 'flat', 1, 12, ''
+                ]);
+            } else {
+                jsonResponse(['error' => 'Gagal memperbarui paket: duplikat kode paket.'], 422);
+            }
+        } else {
+            throw $e;
+        }
+    }
+    jsonResponse(['ok' => true]);
+}
+
+function handleDeletePackage(PDO $pdo, array $in): void
+{
+    $id = (int)($in['id'] ?? 0);
+    if ($id <= 0) jsonResponse(['error' => 'ID paket tidak valid'], 422);
+    $pdo->prepare("DELETE FROM service_packages WHERE id = ?")->execute([$id]);
+    jsonResponse(['ok' => true]);
+}
+
+function handleSaveCoverage(PDO $pdo, array $in): void
+{
+    $id = !empty($in['id']) ? (int)$in['id'] : null;
+    $code = strtoupper(trim((string)($in['area_code'] ?? '')));
+    $name = trim((string)($in['area_name'] ?? ''));
+    if ($code === '' || $name === '') {
+        jsonResponse(['error' => 'Kode area dan nama kawasan wajib diisi'], 422);
+    }
+
+    try {
+        $lat = parseNullableCoord($in['latitude'] ?? null);
+        $lng = parseNullableCoord($in['longitude'] ?? null);
+        if ($id) {
+            $pdo->prepare("
+                UPDATE coverage_areas SET
+                    area_code = ?, area_name = ?, city = ?, district = ?, pop_name = ?,
+                    odp_available = ?, max_capacity_gbps = ?, media_types = ?, latitude = ?, longitude = ?, notes = ?
+                WHERE id = ?
+            ")->execute([
+                $code, $name, trim((string)($in['city'] ?? '')), trim((string)($in['district'] ?? '')),
+                trim((string)($in['pop_name'] ?? '')), (int)($in['odp_available'] ?? 1),
+                (int)($in['max_capacity_gbps'] ?? 40), trim((string)($in['media_types'] ?? 'Fiber Optic')),
+                $lat, $lng, trim((string)($in['notes'] ?? '')), $id
+            ]);
+        } else {
+            $pdo->prepare("
+                INSERT INTO coverage_areas (area_code, area_name, city, district, pop_name, odp_available, max_capacity_gbps, media_types, latitude, longitude, notes)
+                VALUES (?,?,?,?,?,?,?,?,?,?,?)
+            ")->execute([
+                $code, $name, trim((string)($in['city'] ?? '')), trim((string)($in['district'] ?? '')),
+                trim((string)($in['pop_name'] ?? '')), (int)($in['odp_available'] ?? 1),
+                (int)($in['max_capacity_gbps'] ?? 40), trim((string)($in['media_types'] ?? 'Fiber Optic')),
+                $lat, $lng, trim((string)($in['notes'] ?? ''))
+            ]);
+        }
+    } catch (PDOException $e) {
+        if (str_contains($e->getMessage(), 'UNIQUE')) {
+            jsonResponse(['error' => "Kode ODP/Area '$code' sudah terdaftar."], 422);
+        }
+        throw $e;
+    }
+    jsonResponse(['ok' => true]);
+}
+
+function handleSaveDirectoryProspect(PDO $pdo, array $user, array $in): void
+{
+    $id = !empty($in['id']) ? (int)$in['id'] : null;
+    $existingDir = null;
+    if ($id) {
+        $chk = $pdo->prepare("SELECT * FROM prospect_directory WHERE id = ?");
+        $chk->execute([$id]);
+        $existingDir = $chk->fetch();
+        if (!$existingDir) jsonResponse(['error' => 'Target direktori tidak ditemukan'], 404);
+        if ($user['role'] === 'sales' && !empty($existingDir['owner_user_id']) && (int)$existingDir['owner_user_id'] !== (int)$user['id']) {
+            jsonResponse(['error' => 'Akses ditolak: Anda hanya dapat mengubah target milik Anda sendiri.'], 403);
+        }
+    }
+    $name = trim((string)($in['name'] ?? ''));
+    $city = trim((string)($in['city'] ?? ''));
+    $address = trim((string)($in['address'] ?? ''));
+    if ($name === '' || $city === '') {
+        jsonResponse(['error' => 'Nama target dan kota wajib diisi'], 422);
+    }
+    $seg = (string)($in['segment'] ?? 'Perusahaan Swasta');
+    $scaleLabel = match ($seg) {
+        'Sekolah' => 'Siswa & Guru',
+        'Hotel' => 'Kamar Hotel',
+        'Mitra Reseller' => 'Pelanggan Mitra',
+        'POP' => 'Unit OLT / Link POP',
+        default => 'Karyawan',
+    };
+    $subSeg = trim((string)($in['sub_segment'] ?? ''));
+    $district = trim((string)($in['district'] ?? ''));
+    $addrClean = $address ?: '-';
+    $scaleVal = (int)($in['est_scale_value'] ?? 100);
+    $bwVal = (int)($in['est_bandwidth_mbps'] ?? 100);
+    $phoneHint = trim((string)($in['phone_hint'] ?? ''));
+    $picHint = trim((string)($in['pic_hint'] ?? ''));
+    $covId = !empty($in['coverage_area_id']) ? (int)$in['coverage_area_id'] : null;
+    $lat = parseNullableCoord($in['latitude'] ?? null);
+    $lng = parseNullableCoord($in['longitude'] ?? null);
+
+    $params = [
+        $name, $seg, $subSeg, $city, $district, $addrClean,
+        $scaleLabel, $scaleVal, $bwVal, $phoneHint, $picHint,
+        $covId, $lat, $lng,
+    ];
+    if ($id) {
+        $params[] = $id;
+        $pdo->prepare("
+            UPDATE prospect_directory SET
+                name = ?, segment = ?, sub_segment = ?, city = ?, district = ?, address = ?,
+                est_scale_label = ?, est_scale_value = ?, est_bandwidth_mbps = ?, phone_hint = ?, pic_hint = ?,
+                coverage_area_id = ?, latitude = ?, longitude = ?
+            WHERE id = ?
+        ")->execute($params);
+        $savedId = $id;
+
+        // If this target is already in customers, sync core profile fields on the customer record too
+        $oldName = (string)($existingDir['name'] ?? '');
+        if ($oldName !== '' && !empty($existingDir['is_imported'])) {
+            $custStmt = $pdo->prepare("SELECT * FROM customers WHERE LOWER(company_name) = LOWER(?) LIMIT 1");
+            $custStmt->execute([$oldName]);
+            if ($custRow = $custStmt->fetch()) {
+                if (canAccessCustomer($user, $custRow)) {
+                    $pdo->prepare("
+                        UPDATE customers SET
+                            company_name = ?, segment = ?, sub_segment = ?, city = ?, district = ?, address = ?,
+                            pic_phone = CASE WHEN ? != '' THEN ? ELSE pic_phone END,
+                            pic_name = CASE WHEN ? != '' THEN ? ELSE pic_name END,
+                            latitude = COALESCE(?, latitude), longitude = COALESCE(?, longitude),
+                            scale_metric_value = ?, bandwidth_need_mbps = ?, updated_at = ?
+                        WHERE id = ?
+                    ")->execute([
+                        $name, $seg, $subSeg, $city, $district, $addrClean,
+                        $phoneHint, $phoneHint, $picHint, $picHint,
+                        $lat, $lng, $scaleVal, $bwVal, date('Y-m-d H:i:s'), (int)$custRow['id'],
+                    ]);
+                }
+            }
+        }
+    } else {
+        $ownerUid = $user['role'] === 'sales' ? (int)$user['id'] : null;
+        $params[] = $ownerUid;
+        $pdo->prepare("
+            INSERT INTO prospect_directory (name, segment, sub_segment, city, district, address, est_scale_label, est_scale_value, est_bandwidth_mbps, phone_hint, pic_hint, coverage_area_id, latitude, longitude, owner_user_id)
+            VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
+        ")->execute($params);
+        $savedId = (int)$pdo->lastInsertId();
+    }
+
+    $promoted = null;
+    if (!empty($in['also_import'])) {
+        $stDir = $pdo->prepare("SELECT * FROM prospect_directory WHERE id = ?");
+        $stDir->execute([$savedId]);
+        $dirRow = $stDir->fetch();
+        if ($dirRow && (int)($dirRow['is_imported'] ?? 0) === 0) {
+            $promoted = insertCustomerFromDirectoryRow($pdo, $dirRow, $user);
+        }
+    }
+    jsonResponse(['ok' => true, 'id' => $savedId, 'promoted' => $promoted]);
+}
+
+function handleDeleteDirectoryProspect(PDO $pdo, array $user, array $in): void
+{
+    $id = (int)($in['id'] ?? 0);
+    if ($id <= 0) jsonResponse(['error' => 'ID direktori tidak valid'], 422);
+    if ($user['role'] === 'sales') {
+        $chk = $pdo->prepare("SELECT owner_user_id FROM prospect_directory WHERE id = ?");
+        $chk->execute([$id]);
+        $owner = $chk->fetchColumn();
+        if (!empty($owner) && (int)$owner !== (int)$user['id']) {
+            jsonResponse(['error' => 'Akses ditolak: Target ini bukan milik Anda.'], 403);
+        }
+    }
+    $pdo->prepare("DELETE FROM prospect_directory WHERE id = ?")->execute([$id]);
+    jsonResponse(['ok' => true]);
+}
+
+function handleDeleteCoverage(PDO $pdo, array $in): void
+{
+    $id = (int)($in['id'] ?? 0);
+    if ($id <= 0) jsonResponse(['error' => 'ID coverage tidak valid'], 422);
+    $pdo->prepare("DELETE FROM coverage_areas WHERE id = ?")->execute([$id]);
+    jsonResponse(['ok' => true]);
+}
+
+function handleSaveSettings(PDO $pdo, array $in): void
+{
+    $pdo->prepare("
+        UPDATE company_settings SET
+            company_name = ?, legal_name = ?, tagline = ?, brand_code = ?, address = ?, city = ?,
+            phone = ?, whatsapp = ?, email = ?, website = ?, npwp = ?, nib = ?,
+            director_name = ?, director_title = ?, sales_manager_name = ?, sales_manager_title = ?,
+            bank_name = ?, bank_account_no = ?, bank_account_name = ?, primary_color = ?, updated_at = ?
+        WHERE id = 1
+    ")->execute([
+        trim((string)($in['company_name'] ?? 'Nusantara FiberNet')),
+        trim((string)($in['legal_name'] ?? 'PT Nusantara Telekomunikasi Korporat')),
+        trim((string)($in['tagline'] ?? '')),
+        strtoupper(trim((string)($in['brand_code'] ?? 'NFN'))),
+        trim((string)($in['address'] ?? '')),
+        trim((string)($in['city'] ?? '')),
+        trim((string)($in['phone'] ?? '')),
+        trim((string)($in['whatsapp'] ?? '')),
+        trim((string)($in['email'] ?? '')),
+        trim((string)($in['website'] ?? '')),
+        trim((string)($in['npwp'] ?? '')),
+        trim((string)($in['nib'] ?? '')),
+        trim((string)($in['director_name'] ?? '')),
+        trim((string)($in['director_title'] ?? '')),
+        trim((string)($in['sales_manager_name'] ?? '')),
+        trim((string)($in['sales_manager_title'] ?? '')),
+        trim((string)($in['bank_name'] ?? '')),
+        trim((string)($in['bank_account_no'] ?? '')),
+        trim((string)($in['bank_account_name'] ?? '')),
+        trim((string)($in['primary_color'] ?? '#1e3a8a')),
+        date('Y-m-d H:i:s'),
+    ]);
+    jsonResponse(['ok' => true]);
+}
