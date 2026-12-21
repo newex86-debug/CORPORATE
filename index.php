@@ -90,7 +90,6 @@ $jsVer = @filemtime(__DIR__ . '/assets/js/app.js') ?: time();
     <form id="loginForm" class="login-form-panel" onsubmit="submitLoginForm(event)">
       <div class="login-form-head">
         <h2>Masuk ke Akun Anda</h2>
-        <p>Gunakan akun resmi Admin, Sales, NOC, Finance, atau Portal Pelanggan untuk mengakses workspace sesuai wewenang.</p>
       </div>
 
       <div id="loginError" class="login-error" style="display:none;"></div>
