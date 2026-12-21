@@ -414,9 +414,12 @@ function tableHasColumn(PDO $pdo, string $table, string $column): bool
 {
     $safeTable = preg_replace('/[^A-Za-z0-9_]/', '', $table);
     if (isMySqlDriver($pdo)) {
-        $stmt = $pdo->prepare("SHOW COLUMNS FROM `{$safeTable}` LIKE ?");
-        $stmt->execute([$column]);
-        return (bool)$stmt->fetch();
+        $stmt = $pdo->prepare("
+            SELECT COUNT(*) FROM information_schema.COLUMNS
+            WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = ? AND COLUMN_NAME = ?
+        ");
+        $stmt->execute([$safeTable, $column]);
+        return (int)$stmt->fetchColumn() > 0;
     }
     $cols = $pdo->query("PRAGMA table_info({$safeTable})")->fetchAll();
     foreach ($cols as $c) {
