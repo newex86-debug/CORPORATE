@@ -221,3 +221,53 @@ CREATE TABLE IF NOT EXISTS `audit_logs` (
   INDEX `idx_audit_created` (`created_at`),
   INDEX `idx_audit_action` (`action`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE IF NOT EXISTS `billing_invoices` (
+  `id` INT UNSIGNED NOT NULL AUTO_INCREMENT PRIMARY KEY,
+  `customer_id` INT UNSIGNED NOT NULL,
+  `invoice_number` VARCHAR(120) NOT NULL UNIQUE,
+  `invoice_type` VARCHAR(32) NOT NULL DEFAULT 'monthly',
+  `billing_period` VARCHAR(32) NOT NULL DEFAULT '',
+  `issue_date` VARCHAR(32) NOT NULL,
+  `due_date` VARCHAR(32) NOT NULL,
+  `package_name` VARCHAR(191) NOT NULL DEFAULT '',
+  `items_json` LONGTEXT NULL,
+  `subtotal` DOUBLE NOT NULL DEFAULT 0,
+  `discount_amount` DOUBLE NOT NULL DEFAULT 0,
+  `tax_rate` DOUBLE NOT NULL DEFAULT 11,
+  `tax_amount` DOUBLE NOT NULL DEFAULT 0,
+  `total_amount` DOUBLE NOT NULL DEFAULT 0,
+  `cost_amount` DOUBLE NOT NULL DEFAULT 0,
+  `paid_amount` DOUBLE NOT NULL DEFAULT 0,
+  `status` VARCHAR(24) NOT NULL DEFAULT 'unpaid',
+  `payment_method` VARCHAR(64) NOT NULL DEFAULT '',
+  `payment_ref` VARCHAR(120) NOT NULL DEFAULT '',
+  `paid_at` VARCHAR(32) NOT NULL DEFAULT '',
+  `notes` TEXT NULL,
+  `created_by` VARCHAR(191) NOT NULL DEFAULT 'Finance',
+  `created_at` DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  `updated_at` DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  INDEX `idx_inv_customer` (`customer_id`),
+  INDEX `idx_inv_period` (`billing_period`),
+  INDEX `idx_inv_status` (`status`),
+  CONSTRAINT `fk_inv_customer` FOREIGN KEY (`customer_id`) REFERENCES `customers`(`id`) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE IF NOT EXISTS `billing_payments` (
+  `id` INT UNSIGNED NOT NULL AUTO_INCREMENT PRIMARY KEY,
+  `invoice_id` INT UNSIGNED NOT NULL,
+  `customer_id` INT UNSIGNED NOT NULL,
+  `payment_number` VARCHAR(120) NOT NULL UNIQUE,
+  `payment_date` VARCHAR(32) NOT NULL,
+  `amount` DOUBLE NOT NULL DEFAULT 0,
+  `method` VARCHAR(64) NOT NULL DEFAULT 'Transfer Bank',
+  `reference_no` VARCHAR(120) NOT NULL DEFAULT '',
+  `notes` VARCHAR(255) NOT NULL DEFAULT '',
+  `recorded_by` VARCHAR(191) NOT NULL DEFAULT 'Finance',
+  `created_at` DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  INDEX `idx_pay_invoice` (`invoice_id`),
+  INDEX `idx_pay_customer` (`customer_id`),
+  INDEX `idx_pay_date` (`payment_date`),
+  CONSTRAINT `fk_pay_invoice` FOREIGN KEY (`invoice_id`) REFERENCES `billing_invoices`(`id`) ON DELETE CASCADE,
+  CONSTRAINT `fk_pay_customer` FOREIGN KEY (`customer_id`) REFERENCES `customers`(`id`) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;

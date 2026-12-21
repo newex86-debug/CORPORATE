@@ -143,6 +143,13 @@ $jsVer = @filemtime(__DIR__ . '/assets/js/app.js') ?: time();
         </span>
         <span class="nav-pill" id="navPricelistCount">0</span>
       </button>
+      <button class="nav-item" data-view="billing" id="navBillingBtn" style="display:none;">
+        <span class="nav-item-left">
+          <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="2" y="5" width="20" height="14" rx="2"/><line x1="2" y1="10" x2="22" y2="10"/><line x1="6" y1="15" x2="10" y2="15"/><line x1="14" y1="15" x2="18" y2="15"/></svg>
+          Invoice &amp; Keuangan
+        </span>
+        <span class="nav-pill" id="navBillingUnpaidCount">0</span>
+      </button>
       <button class="nav-item" data-view="users" id="navUsersBtn" style="display:none;">
         <span class="nav-item-left">
           <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M23 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg>
@@ -1071,6 +1078,202 @@ $jsVer = @filemtime(__DIR__ . '/assets/js/app.js') ?: time();
       <div class="modal-footer">
         <button type="button" class="btn btn-outline" onclick="closeModal('userFormModal')">Batal</button>
         <button type="submit" class="btn btn-primary">Simpan Akun User</button>
+      </div>
+    </form>
+  </div>
+</div>
+
+<!-- Modal: Buat / Edit Invoice Penagihan -->
+<div class="modal-backdrop no-print" id="invoiceFormModal">
+  <div class="modal-dialog wide">
+    <div class="modal-header modal-header-accent">
+      <div>
+        <h3 class="card-title" id="invoiceFormTitle">Terbitkan Invoice Penagihan Baru</h3>
+        <div style="font-size:11.5px;color:var(--text-muted);">Susun rincian tagihan OTC/MRC, PPN 11%, HPP modal, serta jatuh tempo resmi.</div>
+      </div>
+      <button class="btn btn-ghost btn-sm" type="button" onclick="closeModal('invoiceFormModal')">✕</button>
+    </div>
+    <form id="invoiceForm" onsubmit="submitBillingInvoice(event)">
+      <div class="modal-body">
+        <input type="hidden" id="invf_id">
+        <div class="form-grid" style="gap:10px;margin-bottom:12px;">
+          <div class="form-group">
+            <label>Pelanggan / Perusahaan *</label>
+            <select id="invf_customer_id" class="form-control" required onchange="onInvoiceCustomerChange()"></select>
+          </div>
+          <div class="form-group">
+            <label>Jenis Tagihan *</label>
+            <select id="invf_type" class="form-control" onchange="onInvoiceTypeQuickFill()">
+              <option value="monthly">Tagihan Bulanan (MRC)</option>
+              <option value="activation">Tagihan Aktivasi Awal (OTC + MRC)</option>
+              <option value="custom">Tagihan Khusus / Ad-Hoc</option>
+            </select>
+          </div>
+          <div class="form-group">
+            <label>Nomor Invoice (Kosongkan = Auto)</label>
+            <input type="text" id="invf_number" class="form-control" placeholder="Otomatis: 001/INV-FIN-VGC/...">
+          </div>
+          <div class="form-group">
+            <label>Periode Tagihan (YYYY-MM)</label>
+            <input type="month" id="invf_period" class="form-control">
+          </div>
+          <div class="form-group">
+            <label>Tanggal Terbit *</label>
+            <input type="date" id="invf_issue_date" class="form-control" required>
+          </div>
+          <div class="form-group">
+            <label>Jatuh Tempo Pembayaran *</label>
+            <input type="date" id="invf_due_date" class="form-control" required>
+          </div>
+        </div>
+
+        <div class="inv-items-box">
+          <div class="inv-items-head">
+            <strong>Rincian Item Tagihan</strong>
+            <div style="display:flex;gap:6px;flex-wrap:wrap;">
+              <button type="button" class="btn btn-outline btn-xs" onclick="quickFillInvoiceItems('mrc')">Isi Otomatis MRC</button>
+              <button type="button" class="btn btn-outline btn-xs" onclick="quickFillInvoiceItems('activation')">Isi OTC + MRC</button>
+              <button type="button" class="btn btn-primary btn-xs" onclick="addInvoiceItemRow()">+ Tambah Baris</button>
+            </div>
+          </div>
+          <div style="overflow-x:auto;">
+            <table class="inv-items-table">
+              <thead>
+                <tr>
+                  <th style="min-width:240px;">Deskripsi Layanan / Biaya</th>
+                  <th style="width:90px;">Qty / Ket</th>
+                  <th style="width:140px;">Harga Satuan (Rp)</th>
+                  <th style="width:140px;">Subtotal (Rp)</th>
+                  <th style="width:42px;"></th>
+                </tr>
+              </thead>
+              <tbody id="invf_items_body"></tbody>
+            </table>
+          </div>
+        </div>
+
+        <div class="form-grid" style="gap:10px;margin-top:12px;">
+          <div class="form-group">
+            <label>Diskon Tambahan (Rp)</label>
+            <input type="number" id="invf_discount" class="form-control" min="0" step="1000" value="0" oninput="recalcInvoiceModalTotals()">
+          </div>
+          <div class="form-group">
+            <label>Tarif PPN (%)</label>
+            <input type="number" id="invf_tax_rate" class="form-control" min="0" max="30" step="0.5" value="11" oninput="recalcInvoiceModalTotals()">
+          </div>
+          <div class="form-group">
+            <label>Estimasi HPP / Modal Layanan (Rp)</label>
+            <input type="number" id="invf_cost_amount" class="form-control" min="0" step="1000" value="0" oninput="recalcInvoiceModalTotals()">
+          </div>
+          <div class="form-group">
+            <label>Nama Paket (Snapshot)</label>
+            <input type="text" id="invf_package_name" class="form-control" placeholder="Otomatis dari pelanggan">
+          </div>
+          <div class="form-group full">
+            <label>Catatan Invoice</label>
+            <textarea id="invf_notes" class="form-control" rows="2" placeholder="Catatan pembayaran, termin kontrak, atau keterangan tambahan..."></textarea>
+          </div>
+        </div>
+
+        <div class="inv-live-summary" id="invf_live_summary"></div>
+      </div>
+      <div class="modal-footer">
+        <button type="button" class="btn btn-outline" onclick="closeModal('invoiceFormModal')">Batal</button>
+        <button type="submit" class="btn btn-primary">Simpan &amp; Terbitkan Invoice</button>
+      </div>
+    </form>
+  </div>
+</div>
+
+<!-- Modal: Catat Pembayaran Invoice -->
+<div class="modal-backdrop no-print" id="paymentFormModal">
+  <div class="modal-dialog" style="max-width:500px;">
+    <div class="modal-header modal-header-accent">
+      <div>
+        <h3 class="card-title">Catat Pembayaran Invoice</h3>
+        <div style="font-size:11.5px;color:var(--text-muted);" id="payf_subtitle">Catat penerimaan transfer / cash dari pelanggan.</div>
+      </div>
+      <button class="btn btn-ghost btn-sm" type="button" onclick="closeModal('paymentFormModal')">✕</button>
+    </div>
+    <form id="paymentForm" onsubmit="submitBillingPayment(event)">
+      <div class="modal-body">
+        <input type="hidden" id="payf_invoice_id">
+        <div class="pay-summary-box" id="payf_info_box"></div>
+        <div class="form-grid" style="gap:10px;margin-top:10px;">
+          <div class="form-group">
+            <label>Nominal Dibayar (Rp) *</label>
+            <div style="display:flex;gap:6px;">
+              <input type="number" id="payf_amount" class="form-control" min="1" step="1" required>
+              <button type="button" class="btn btn-outline btn-sm" onclick="fillFullRemainingPayment()" title="Isi penuh sisa tagihan">Lunas</button>
+            </div>
+          </div>
+          <div class="form-group">
+            <label>Tanggal Pembayaran *</label>
+            <input type="date" id="payf_date" class="form-control" required>
+          </div>
+          <div class="form-group">
+            <label>Metode Pembayaran *</label>
+            <select id="payf_method" class="form-control">
+              <option value="Transfer Bank">Transfer Bank</option>
+              <option value="Virtual Account">Virtual Account</option>
+              <option value="QRIS">QRIS</option>
+              <option value="Cash">Tunai / Cash</option>
+              <option value="Cek/Giro">Cek / Bilyet Giro</option>
+            </select>
+          </div>
+          <div class="form-group">
+            <label>No. Referensi / Bukti Mutasi</label>
+            <input type="text" id="payf_ref" class="form-control" placeholder="cth: TRF-BCA-221226">
+          </div>
+          <div class="form-group full">
+            <label>Catatan Pembayaran</label>
+            <input type="text" id="payf_notes" class="form-control" placeholder="Keterangan verifikasi mutasi bank">
+          </div>
+        </div>
+      </div>
+      <div class="modal-footer">
+        <button type="button" class="btn btn-outline" onclick="closeModal('paymentFormModal')">Batal</button>
+        <button type="submit" class="btn btn-success">Simpan Pembayaran</button>
+      </div>
+    </form>
+  </div>
+</div>
+
+<!-- Modal: Generate Tagihan Bulanan Massal -->
+<div class="modal-backdrop no-print" id="batchInvoiceModal">
+  <div class="modal-dialog" style="max-width:480px;">
+    <div class="modal-header modal-header-accent">
+      <div>
+        <h3 class="card-title">Generate Invoice Bulanan Massal</h3>
+        <div style="font-size:11.5px;color:var(--text-muted);">Terbitkan otomatis tagihan bulanan (MRC + PPN) untuk seluruh klien Closing / Aktivasi / Aktif yang belum ditagih pada periode dipilih.</div>
+      </div>
+      <button class="btn btn-ghost btn-sm" type="button" onclick="closeModal('batchInvoiceModal')">✕</button>
+    </div>
+    <form id="batchInvoiceForm" onsubmit="submitBatchMonthlyInvoices(event)">
+      <div class="modal-body">
+        <div class="form-grid" style="gap:10px;">
+          <div class="form-group full">
+            <label>Periode Tagihan (Bulan) *</label>
+            <input type="month" id="batch_period" class="form-control" required>
+          </div>
+          <div class="form-group">
+            <label>Tanggal Terbit *</label>
+            <input type="date" id="batch_issue_date" class="form-control" required>
+          </div>
+          <div class="form-group">
+            <label>Tanggal Jatuh Tempo *</label>
+            <input type="date" id="batch_due_date" class="form-control" required>
+          </div>
+          <div class="form-group full">
+            <label>Tarif PPN (%)</label>
+            <input type="number" id="batch_tax_rate" class="form-control" min="0" max="30" step="0.5" value="11">
+          </div>
+        </div>
+        <div class="alert-box-soft" id="batch_eligible_info" style="margin-top:10px;"></div>
+      </div>
+      <div class="modal-footer">
+        <button type="button" class="btn btn-outline" onclick="closeModal('batchInvoiceModal')">Batal</button>
+        <button type="submit" class="btn btn-primary">Terbitkan Massal Sekarang</button>
       </div>
     </form>
   </div>

@@ -1031,3 +1031,333 @@ function renderDualSignature(array $company, string $custCompany, string $picNam
     </div>
     ";
 }
+
+function buildBillingInvoiceHtml(array $company, array $customer, array $invoice, array $payments = []): array
+{
+    $primary = $company['primary_color'] ?: '#1e3a8a';
+    $city = $company['city'] ?: 'Jakarta';
+    $brandInitials = strtoupper(substr(preg_replace('/[^A-Za-z0-9]/', '', $company['brand_code'] ?: $company['company_name']), 0, 3));
+    $invNo = (string)($invoice['invoice_number'] ?? '-');
+    $issueDate = (string)($invoice['issue_date'] ?? date('Y-m-d'));
+    $dueDate = (string)($invoice['due_date'] ?? date('Y-m-d', strtotime($issueDate . ' +14 days')));
+    $tglIndo = formatTanggalIndo($issueDate);
+    $dueIndo = formatTanggalIndo($dueDate);
+    $periodRaw = trim((string)($invoice['billing_period'] ?? ''));
+    $periodLabel = $periodRaw !== '' ? $periodRaw : date('Y-m', strtotime($issueDate));
+    $invType = (string)($invoice['invoice_type'] ?? 'monthly');
+    $typeLabels = [
+        'monthly' => 'Tagihan Langganan Bulanan (MRC)',
+        'activation' => 'Proforma / Tagihan Aktivasi & OTC',
+        'custom' => 'Tagihan Layanan / Ad-Hoc',
+    ];
+    $typeLabel = $typeLabels[$invType] ?? 'Tagihan Resmi Layanan';
+
+    $custCompany = e((string)($customer['company_name'] ?? '-'));
+    $custAddr = e((string)($customer['address'] ?? '-'));
+    $picName = e((string)($customer['pic_name'] ?: 'Bagian Keuangan'));
+    $picTitle = e((string)($customer['pic_title'] ?: 'Finance / Procurement'));
+    $cid = e((string)($customer['customer_cid'] ?: 'PROSES-AKTIVASI'));
+
+    $statusRaw = strtolower((string)($invoice['status'] ?? 'unpaid'));
+    $today = date('Y-m-d');
+    if (in_array($statusRaw, ['unpaid', 'partial'], true) && $dueDate !== '' && $dueDate < $today) {
+        $statusRaw = 'overdue';
+    }
+    $statusMap = [
+        'paid' => ['LUNAS', '#15803d', '#dcfce7', '#86efac'],
+        'partial' => ['DIBAYAR SEBAGIAN', '#1d4ed8', '#dbeafe', '#93c5fd'],
+        'overdue' => ['JATUH TEMPO', '#b91c1c', '#fee2e2', '#fca5a5'],
+        'void' => ['DIBATALKAN (VOID)', '#475569', '#f1f5f9', '#cbd5e1'],
+        'unpaid' => ['BELUM LUNAS', '#b45309', '#fef3c7', '#fcd34d'],
+    ];
+    [$stLabel, $stColor, $stBg, $stBorder] = $statusMap[$statusRaw] ?? $statusMap['unpaid'];
+
+    $items = json_decode((string)($invoice['items_json'] ?? '[]'), true);
+    if (!is_array($items) || count($items) === 0) {
+        $items = [[
+            'description' => ($invoice['package_name'] ?: 'Layanan Internet Korporat') . ($periodRaw ? " (Periode {$periodRaw})" : ''),
+            'qty' => '1',
+            'unit_price' => (float)($invoice['subtotal'] ?? 0),
+            'amount' => (float)($invoice['subtotal'] ?? 0),
+        ]];
+    }
+
+    $rowsHtml = '';
+    foreach ($items as $idx => $it) {
+        $desc = e((string)($it['description'] ?? 'Item Layanan'));
+        $qty = e((string)($it['qty'] ?? '1'));
+        $unitPrice = (float)($it['unit_price'] ?? 0);
+        $amount = (float)($it['amount'] ?? $unitPrice);
+        $rowsHtml .= "
+            <tr>
+                <td class=\"text-center\">" . ($idx + 1) . "</td>
+                <td>{$desc}</td>
+                <td class=\"text-center\">{$qty}</td>
+                <td class=\"text-right\">" . formatRupiah($unitPrice) . "</td>
+                <td class=\"text-right\"><strong>" . formatRupiah($amount) . "</strong></td>
+            </tr>
+        ";
+    }
+
+    $subtotal = (float)($invoice['subtotal'] ?? 0);
+    $discount = (float)($invoice['discount_amount'] ?? 0);
+    $dpp = max(0.0, $subtotal - $discount);
+    $taxRate = (float)($invoice['tax_rate'] ?? 11);
+    $taxAmount = (float)($invoice['tax_amount'] ?? 0);
+    $totalAmount = (float)($invoice['total_amount'] ?? ($dpp + $taxAmount));
+    $paidAmount = (float)($invoice['paid_amount'] ?? 0);
+    $remaining = max(0.0, $totalAmount - $paidAmount);
+
+    $discountRow = $discount > 0
+        ? "<tr><td colspan=\"4\" class=\"text-right\">Diskon / Potongan</td><td class=\"text-right\">-" . formatRupiah($discount) . "</td></tr>"
+        : '';
+    $dppRow = "<tr><td colspan=\"4\" class=\"text-right\">Dasar Pengenaan Pajak (DPP)</td><td class=\"text-right\">" . formatRupiah($dpp) . "</td></tr>";
+    $taxRow = $taxRate > 0
+        ? "<tr><td colspan=\"4\" class=\"text-right\">PPN " . e((string)$taxRate) . "%</td><td class=\"text-right\">" . formatRupiah($taxAmount) . "</td></tr>"
+        : "<tr><td colspan=\"4\" class=\"text-right\">Pajak (Non-PPN)</td><td class=\"text-right\">Rp 0</td></tr>";
+    $paidRows = $paidAmount > 0 ? "
+        <tr><td colspan=\"4\" class=\"text-right\">Sudah Dibayar</td><td class=\"text-right\" style=\"color:#15803d;font-weight:700;\">-" . formatRupiah($paidAmount) . "</td></tr>
+        <tr class=\"doc-total-row\"><td colspan=\"4\" class=\"text-right\"><strong>SISA TAGIHAN</strong></td><td class=\"text-right\"><strong>" . formatRupiah($remaining) . "</strong></td></tr>
+    " : '';
+
+    $paymentHistoryHtml = '';
+    if (count($payments) > 0) {
+        $pLines = '';
+        foreach ($payments as $p) {
+            $pLines .= "<li><strong>" . e((string)$p['payment_number']) . "</strong> &bull; " . e(formatTanggalIndo((string)$p['payment_date'])) . " &bull; " . e((string)$p['method']) . ($p['reference_no'] ? " (Ref: " . e((string)$p['reference_no']) . ")" : '') . " &mdash; <strong>" . formatRupiah((float)$p['amount']) . "</strong></li>";
+        }
+        $paymentHistoryHtml = "
+        <div class=\"doc-highlight-box\" style=\"border-left-color:#16a34a;margin-top:8px;\">
+            <div class=\"doc-box-title\">Riwayat Pembayaran Diterima:</div>
+            <ul class=\"doc-list\" style=\"margin-bottom:0;\">{$pLines}</ul>
+        </div>";
+    }
+
+    $notesHtml = trim((string)($invoice['notes'] ?? '')) !== ''
+        ? "<p><strong>Catatan Invoice:</strong> " . nl2br(e((string)$invoice['notes'])) . "</p>"
+        : '';
+
+    $kopSurat = renderKopSurat($company, $primary, $brandInitials);
+    $stampSvg = renderDigitalStamp($company['company_name'], $invNo, $primary);
+    $subject = "Invoice Penagihan {$invNo} - " . ($customer['company_name'] ?? 'Pelanggan');
+
+    $bodyHtml = "
+        <div style=\"display:flex;justify-content:space-between;align-items:flex-start;gap:12px;margin-bottom:10px;border-bottom:2px solid {$primary};padding-bottom:8px;\">
+            <div>
+                <div style=\"font-size:18px;font-weight:800;letter-spacing:.5px;color:{$primary};\">INVOICE PENAGIHAN RESMI</div>
+                <div style=\"font-size:11.5px;color:#475569;margin-top:2px;\">{$typeLabel} &bull; Periode: <strong>" . e($periodLabel) . "</strong></div>
+            </div>
+            <div style=\"text-align:right;\">
+                <div style=\"display:inline-block;padding:4px 12px;border-radius:6px;font-size:11px;font-weight:800;letter-spacing:.6px;color:{$stColor};background:{$stBg};border:1.5px solid {$stBorder};\">{$stLabel}</div>
+                <div style=\"font-size:11px;color:#334155;margin-top:4px;\">No. Invoice: <strong>" . e($invNo) . "</strong></div>
+            </div>
+        </div>
+
+        <div style=\"display:grid;grid-template-columns:1.25fr 1fr;gap:12px;margin-bottom:10px;font-size:11.5px;\">
+            <div style=\"background:#f8fafc;border:1px solid #e2e8f0;border-radius:8px;padding:8px 10px;\">
+                <div style=\"font-size:10px;text-transform:uppercase;letter-spacing:.4px;color:#64748b;font-weight:700;margin-bottom:3px;\">Ditagihkan Kepada:</div>
+                <div style=\"font-weight:700;font-size:12.5px;color:#0f172a;\">{$custCompany}</div>
+                <div>CID: <strong>{$cid}</strong> &bull; Segmen: " . e((string)($customer['segment'] ?? '-')) . "</div>
+                <div>Up: {$picName} ({$picTitle})</div>
+                <div style=\"color:#475569;\">{$custAddr}</div>
+            </div>
+            <div style=\"background:#f8fafc;border:1px solid #e2e8f0;border-radius:8px;padding:8px 10px;\">
+                <div style=\"font-size:10px;text-transform:uppercase;letter-spacing:.4px;color:#64748b;font-weight:700;margin-bottom:3px;\">Detail Dokumen Tagihan:</div>
+                <table style=\"width:100%;font-size:11px;border-collapse:collapse;\">
+                    <tr><td style=\"color:#64748b;padding:1px 0;\">Tanggal Terbit</td><td style=\"text-align:right;font-weight:600;\">{$tglIndo}</td></tr>
+                    <tr><td style=\"color:#64748b;padding:1px 0;\">Jatuh Tempo</td><td style=\"text-align:right;font-weight:700;color:#b91c1c;\">{$dueIndo}</td></tr>
+                    <tr><td style=\"color:#64748b;padding:1px 0;\">No. PO / Kontrak</td><td style=\"text-align:right;font-weight:600;\">" . e((string)($customer['po_number'] ?: '-')) . "</td></tr>
+                    <tr><td style=\"color:#64748b;padding:1px 0;\">NPWP Penyedia</td><td style=\"text-align:right;\">" . e((string)($company['npwp'] ?: '-')) . "</td></tr>
+                </table>
+            </div>
+        </div>
+
+        <div class=\"doc-body\">
+            <table class=\"doc-table\">
+                <thead>
+                    <tr>
+                        <th style=\"width:6%\" class=\"text-center\">No</th>
+                        <th style=\"width:46%\">Deskripsi Layanan / Keterangan</th>
+                        <th style=\"width:12%\" class=\"text-center\">Qty</th>
+                        <th style=\"width:18%\" class=\"text-right\">Harga Satuan</th>
+                        <th style=\"width:18%\" class=\"text-right\">Jumlah (IDR)</th>
+                    </tr>
+                </thead>
+                <tbody>{$rowsHtml}</tbody>
+                <tfoot>
+                    <tr><td colspan=\"4\" class=\"text-right\">Subtotal</td><td class=\"text-right\">" . formatRupiah($subtotal) . "</td></tr>
+                    {$discountRow}
+                    {$dppRow}
+                    {$taxRow}
+                    <tr class=\"doc-total-row\">
+                        <td colspan=\"4\" class=\"text-right\"><strong>TOTAL TAGIHAN (INCL. PPN)</strong></td>
+                        <td class=\"text-right\"><strong>" . formatRupiah($totalAmount) . "</strong></td>
+                    </tr>
+                    {$paidRows}
+                </tfoot>
+            </table>
+            <p style=\"margin:6px 0;\"><em>Terbilang: # " . terbilang($remaining > 0 && $statusRaw !== 'paid' ? $remaining : $totalAmount) . " Rupiah #</em></p>
+
+            <div class=\"doc-highlight-box\">
+                <div class=\"doc-box-title\">Informasi Rekening Pembayaran Resmi:</div>
+                <div style=\"display:grid;grid-template-columns:1fr 1fr;gap:8px;font-size:11.5px;margin-top:4px;\">
+                    <div>
+                        Bank: <strong>" . e((string)($company['bank_name'] ?: '-')) . "</strong><br>
+                        No. Rekening: <strong>" . e((string)($company['bank_account_no'] ?: '-')) . "</strong><br>
+                        Atas Nama: <strong>" . e((string)($company['bank_account_name'] ?: $company['legal_name'])) . "</strong>
+                    </div>
+                    <div>
+                        Mohon cantumkan nomor invoice <strong>" . e($invNo) . "</strong> pada berita transfer dan kirimkan konfirmasi bukti bayar ke email <strong>" . e((string)($company['email'] ?: '-')) . "</strong> atau WhatsApp <strong>" . e((string)($company['whatsapp'] ?: $company['phone'])) . "</strong>.
+                    </div>
+                </div>
+            </div>
+            {$paymentHistoryHtml}
+            {$notesHtml}
+        </div>
+        " . renderSingleSignature($company, $city, $tglIndo, $stampSvg, false) . "
+    ";
+
+    $footerHtml = renderViruzsFooter($company, $primary);
+    $watermarkHtml = renderViruzsWatermark($primary);
+    $fullHtml = "<div class=\"doc-sheet doc-sheet-viruzs\" style=\"--doc-primary: {$primary}; --doc-accent: #f27c1e;\">{$watermarkHtml}<div class=\"doc-sheet-top\">{$kopSurat}<div class=\"doc-main-content\">{$bodyHtml}</div></div>{$footerHtml}</div>";
+
+    return [
+        'subject' => $subject,
+        'html' => $fullHtml,
+    ];
+}
+
+function buildFinancialReportHtml(array $company, string $periodLabel, array $summary, array $monthlyRows, array $segmentRows, array $invoices): array
+{
+    $primary = $company['primary_color'] ?: '#1e3a8a';
+    $city = $company['city'] ?: 'Jakarta';
+    $brandInitials = strtoupper(substr(preg_replace('/[^A-Za-z0-9]/', '', $company['brand_code'] ?: $company['company_name']), 0, 3));
+    $reportNo = 'FIN-RPT/' . date('Y/m/d');
+    $tglIndo = formatTanggalIndo(date('Y-m-d'));
+
+    $kopSurat = renderKopSurat($company, $primary, $brandInitials);
+    $stampSvg = renderDigitalStamp($company['company_name'], $reportNo, $primary);
+
+    $monthlyHtml = '';
+    foreach ($monthlyRows as $m) {
+        $monthlyHtml .= "
+            <tr>
+                <td><strong>" . e((string)$m['period']) . "</strong></td>
+                <td class=\"text-center\">" . (int)$m['count'] . "</td>
+                <td class=\"text-right\">" . formatRupiah((float)$m['dpp']) . "</td>
+                <td class=\"text-right\">" . formatRupiah((float)$m['ppn']) . "</td>
+                <td class=\"text-right\">" . formatRupiah((float)$m['cost']) . "</td>
+                <td class=\"text-right\" style=\"color:#15803d;font-weight:700;\">" . formatRupiah((float)$m['profit']) . "</td>
+                <td class=\"text-right\" style=\"color:#1d4ed8;font-weight:700;\">" . formatRupiah((float)$m['cash_in']) . "</td>
+                <td class=\"text-right\" style=\"color:#b45309;\">" . formatRupiah((float)$m['receivable']) . "</td>
+            </tr>
+        ";
+    }
+    if ($monthlyHtml === '') {
+        $monthlyHtml = "<tr><td colspan=\"8\" class=\"text-center\">Belum ada data transaksi pada periode ini.</td></tr>";
+    }
+
+    $segHtml = '';
+    foreach ($segmentRows as $s) {
+        $segHtml .= "
+            <tr>
+                <td><strong>" . e((string)$s['segment']) . "</strong></td>
+                <td class=\"text-center\">" . (int)$s['count'] . "</td>
+                <td class=\"text-right\">" . formatRupiah((float)$s['total_billed']) . "</td>
+                <td class=\"text-right\" style=\"color:#15803d;font-weight:700;\">" . formatRupiah((float)$s['cash_in']) . "</td>
+                <td class=\"text-right\" style=\"color:#b91c1c;\">" . formatRupiah((float)$s['receivable']) . "</td>
+            </tr>
+        ";
+    }
+    if ($segHtml === '') {
+        $segHtml = "<tr><td colspan=\"5\" class=\"text-center\">Belum ada rincian segmen.</td></tr>";
+    }
+
+    $invHtml = '';
+    $limitInv = array_slice($invoices, 0, 25);
+    foreach ($limitInv as $inv) {
+        $rem = max(0.0, (float)$inv['total_amount'] - (float)$inv['paid_amount']);
+        $st = strtoupper((string)$inv['status']);
+        $invHtml .= "
+            <tr>
+                <td><strong>" . e((string)$inv['invoice_number']) . "</strong></td>
+                <td>" . e((string)($inv['company_name'] ?? '-')) . "</td>
+                <td class=\"text-center\">" . e((string)($inv['billing_period'] ?: '-')) . "</td>
+                <td class=\"text-right\">" . formatRupiah((float)$inv['total_amount']) . "</td>
+                <td class=\"text-right\">" . formatRupiah((float)$inv['paid_amount']) . "</td>
+                <td class=\"text-right\">" . formatRupiah($rem) . "</td>
+                <td class=\"text-center\"><strong>" . e($st) . "</strong></td>
+            </tr>
+        ";
+    }
+    if ($invHtml === '') {
+        $invHtml = "<tr><td colspan=\"7\" class=\"text-center\">Tidak ada daftar invoice.</td></tr>";
+    }
+
+    $bodyHtml = "
+        <div class=\"doc-pks-header\" style=\"margin-bottom:10px;\">
+            <div class=\"doc-pks-title\">LAPORAN KEUANGAN, ARUS KAS &amp; LABA KOTOR LAYANAN</div>
+            <div class=\"doc-pks-number\">Periode: <strong>" . e($periodLabel) . "</strong> &bull; Dicetak: {$tglIndo}</div>
+        </div>
+        <div class=\"doc-body\">
+            <table class=\"doc-table\" style=\"margin-bottom:10px;\">
+                <thead>
+                    <tr>
+                        <th style=\"width:35%\">Indikator Keuangan</th>
+                        <th style=\"width:25%\" class=\"text-right\">Nilai (IDR)</th>
+                        <th style=\"width:40%\">Keterangan</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    <tr><td>Total Tagihan Terbit (Gross incl. PPN)</td><td class=\"text-right\"><strong>" . formatRupiah((float)$summary['total_billed']) . "</strong></td><td>" . (int)$summary['invoice_count'] . " invoice aktif (non-void)</td></tr>
+                    <tr><td>Pendapatan Bersih / Omzet (DPP)</td><td class=\"text-right\"><strong>" . formatRupiah((float)$summary['total_dpp']) . "</strong></td><td>Pendapatan sebelum PPN 11%</td></tr>
+                    <tr><td>Kewajiban PPN 11%</td><td class=\"text-right\">" . formatRupiah((float)$summary['total_tax']) . "</td><td>Pajak Pertambahan Nilai terhitung</td></tr>
+                    <tr><td>Total HPP / Modal Layanan Paket</td><td class=\"text-right\">" . formatRupiah((float)$summary['total_cost']) . "</td><td>Akumulasi estimasi biaya bandwidth &amp; modal</td></tr>
+                    <tr><td><strong>Estimasi Laba Kotor (Gross Profit)</strong></td><td class=\"text-right\" style=\"color:#15803d;\"><strong>" . formatRupiah((float)$summary['gross_profit']) . " (" . number_format((float)$summary['margin_pct'], 1) . "%)</strong></td><td>DPP Omzet dikurangi Total HPP Modal</td></tr>
+                    <tr><td><strong>Kas Masuk Realisasi (Cash-In Terbayar)</strong></td><td class=\"text-right\" style=\"color:#1d4ed8;\"><strong>" . formatRupiah((float)$summary['total_paid']) . "</strong></td><td>Collection rate " . number_format((float)$summary['collection_pct'], 1) . "%</td></tr>
+                    <tr><td><strong>Piutang Usaha (AR Belum Lunas)</strong></td><td class=\"text-right\" style=\"color:#b91c1c;\"><strong>" . formatRupiah((float)$summary['total_receivable']) . "</strong></td><td>Termasuk overdue " . formatRupiah((float)$summary['total_overdue']) . "</td></tr>
+                </tbody>
+            </table>
+
+            <div style=\"font-weight:700;font-size:11.5px;color:{$primary};margin:8px 0 4px;\">1. Rekap Arus Kas &amp; Laba Kotor Per Periode</div>
+            <table class=\"doc-table\" style=\"margin-bottom:10px;font-size:10.5px;\">
+                <thead>
+                    <tr>
+                        <th>Periode</th><th class=\"text-center\">Inv</th><th class=\"text-right\">Omzet DPP</th><th class=\"text-right\">PPN 11%</th><th class=\"text-right\">HPP Modal</th><th class=\"text-right\">Laba Kotor</th><th class=\"text-right\">Kas Masuk</th><th class=\"text-right\">Piutang</th>
+                    </tr>
+                </thead>
+                <tbody>{$monthlyHtml}</tbody>
+            </table>
+
+            <div style=\"font-weight:700;font-size:11.5px;color:{$primary};margin:8px 0 4px;\">2. Kontribusi Pendapatan Per Segmen</div>
+            <table class=\"doc-table\" style=\"margin-bottom:10px;font-size:10.5px;\">
+                <thead>
+                    <tr>
+                        <th>Segmen</th><th class=\"text-center\">Jumlah Inv</th><th class=\"text-right\">Total Tagihan</th><th class=\"text-right\">Kas Masuk</th><th class=\"text-right\">Piutang</th>
+                    </tr>
+                </thead>
+                <tbody>{$segHtml}</tbody>
+            </table>
+
+            <div style=\"font-weight:700;font-size:11.5px;color:{$primary};margin:8px 0 4px;\">3. Daftar Invoice Periode Ini" . (count($invoices) > 25 ? ' (25 Terbaru)' : '') . "</div>
+            <table class=\"doc-table\" style=\"font-size:10px;\">
+                <thead>
+                    <tr>
+                        <th>No. Invoice</th><th>Pelanggan</th><th class=\"text-center\">Periode</th><th class=\"text-right\">Total</th><th class=\"text-right\">Terbayar</th><th class=\"text-right\">Sisa</th><th class=\"text-center\">Status</th>
+                    </tr>
+                </thead>
+                <tbody>{$invHtml}</tbody>
+            </table>
+        </div>
+        " . renderSingleSignature($company, $city, $tglIndo, $stampSvg, true) . "
+    ";
+
+    $footerHtml = renderViruzsFooter($company, $primary);
+    $watermarkHtml = renderViruzsWatermark($primary);
+    $fullHtml = "<div class=\"doc-sheet doc-sheet-viruzs doc-print-compact\" style=\"--doc-primary: {$primary}; --doc-accent: #f27c1e;\">{$watermarkHtml}<div class=\"doc-sheet-top\">{$kopSurat}<div class=\"doc-main-content\">{$bodyHtml}</div></div>{$footerHtml}</div>";
+
+    return [
+        'subject' => "Laporan Keuangan & Penagihan - {$periodLabel}",
+        'html' => $fullHtml,
+    ];
+}

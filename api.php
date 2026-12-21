@@ -261,6 +261,62 @@ try {
             handleSaveSettings($pdo, readJsonInput());
             break;
 
+        case 'save_billing_invoice':
+            if ($method !== 'POST') jsonResponse(['error' => 'Method not allowed'], 405);
+            $u = requireAuth($pdo);
+            requireRole($u, ['admin', 'finance'], 'Hanya Admin atau Finance yang dapat mengelola invoice penagihan.');
+            handleSaveBillingInvoice($pdo, $u, readJsonInput());
+            break;
+
+        case 'generate_monthly_invoices':
+            if ($method !== 'POST') jsonResponse(['error' => 'Method not allowed'], 405);
+            $u = requireAuth($pdo);
+            requireRole($u, ['admin', 'finance'], 'Hanya Admin atau Finance yang dapat menerbitkan tagihan bulanan massal.');
+            handleGenerateMonthlyInvoices($pdo, $u, readJsonInput());
+            break;
+
+        case 'record_billing_payment':
+            if ($method !== 'POST') jsonResponse(['error' => 'Method not allowed'], 405);
+            $u = requireAuth($pdo);
+            requireRole($u, ['admin', 'finance'], 'Hanya Admin atau Finance yang dapat mencatat pembayaran invoice.');
+            handleRecordBillingPayment($pdo, $u, readJsonInput());
+            break;
+
+        case 'update_billing_invoice_status':
+            if ($method !== 'POST') jsonResponse(['error' => 'Method not allowed'], 405);
+            $u = requireAuth($pdo);
+            requireRole($u, ['admin', 'finance'], 'Hanya Admin atau Finance yang dapat mengubah status invoice.');
+            handleUpdateBillingInvoiceStatus($pdo, $u, readJsonInput());
+            break;
+
+        case 'delete_billing_invoice':
+            if ($method !== 'POST') jsonResponse(['error' => 'Method not allowed'], 405);
+            $u = requireAuth($pdo);
+            requireRole($u, ['admin', 'finance'], 'Hanya Admin atau Finance yang dapat menghapus invoice.');
+            handleDeleteBillingInvoice($pdo, $u, readJsonInput());
+            break;
+
+        case 'delete_billing_payment':
+            if ($method !== 'POST') jsonResponse(['error' => 'Method not allowed'], 405);
+            $u = requireAuth($pdo);
+            requireRole($u, ['admin', 'finance'], 'Hanya Admin atau Finance yang dapat membatalkan catatan pembayaran.');
+            handleDeleteBillingPayment($pdo, $u, readJsonInput());
+            break;
+
+        case 'render_billing_invoice_html':
+            if ($method !== 'POST') jsonResponse(['error' => 'Method not allowed'], 405);
+            $u = requireAuth($pdo);
+            requireRole($u, ['admin', 'finance', 'pelanggan'], 'Anda tidak memiliki hak melihat dokumen invoice.');
+            handleRenderBillingInvoiceHtml($pdo, $u, readJsonInput());
+            break;
+
+        case 'render_financial_report_html':
+            if ($method !== 'POST') jsonResponse(['error' => 'Method not allowed'], 405);
+            $u = requireAuth($pdo);
+            requireRole($u, ['admin', 'finance'], 'Hanya Admin atau Finance yang dapat mencetak laporan keuangan.');
+            handleRenderFinancialReportHtml($pdo, readJsonInput());
+            break;
+
         default:
             jsonResponse(['error' => 'Unknown action'], 400);
     }
@@ -572,6 +628,69 @@ function handleBootstrap(PDO $pdo, array $user): void
         $salesUsers = $pdo->query("SELECT id, username, full_name, role FROM users WHERE role IN ('sales', 'admin') AND is_active = 1 ORDER BY role DESC, full_name ASC")->fetchAll();
     }
 
+    $billingInvoices = [];
+    $billingPayments = [];
+    $billingCustomers = [];
+    if (in_array($role, ['admin', 'finance', 'pelanggan'], true)) {
+        // Auto-flag overdue invoices on read
+        $today = date('Y-m-d');
+        $pdo->prepare("UPDATE billing_invoices SET status = 'overdue', updated_at = ? WHERE status IN ('unpaid', 'partial') AND due_date < ? AND due_date != ''")->execute([date('Y-m-d H:i:s'), $today]);
+
+        if ($role === 'pelanggan') {
+            $cid = (int)($user['customer_id'] ?? 0);
+            if ($cid > 0) {
+                $stInv = $pdo->prepare("
+                    SELECT bi.*, c.company_name, c.segment, c.customer_cid, c.pic_name, c.pic_phone, c.pic_email, c.po_number
+                    FROM billing_invoices bi
+                    JOIN customers c ON c.id = bi.customer_id
+                    WHERE bi.customer_id = ?
+                    ORDER BY bi.issue_date DESC, bi.id DESC
+                ");
+                $stInv->execute([$cid]);
+                $billingInvoices = $stInv->fetchAll();
+                foreach ($billingInvoices as &$invRow) {
+                    $invRow['cost_amount'] = 0;
+                }
+                unset($invRow);
+
+                $stPay = $pdo->prepare("
+                    SELECT bp.*, bi.invoice_number, bi.billing_period, c.company_name
+                    FROM billing_payments bp
+                    JOIN billing_invoices bi ON bi.id = bp.invoice_id
+                    JOIN customers c ON c.id = bp.customer_id
+                    WHERE bp.customer_id = ?
+                    ORDER BY bp.payment_date DESC, bp.id DESC
+                ");
+                $stPay->execute([$cid]);
+                $billingPayments = $stPay->fetchAll();
+            }
+        } else {
+            $billingInvoices = $pdo->query("
+                SELECT bi.*, c.company_name, c.segment, c.customer_cid, c.pic_name, c.pic_phone, c.pic_email, c.po_number
+                FROM billing_invoices bi
+                JOIN customers c ON c.id = bi.customer_id
+                ORDER BY bi.issue_date DESC, bi.id DESC
+            ")->fetchAll();
+            $billingPayments = $pdo->query("
+                SELECT bp.*, bi.invoice_number, bi.billing_period, c.company_name, c.segment
+                FROM billing_payments bp
+                JOIN billing_invoices bi ON bi.id = bp.invoice_id
+                JOIN customers c ON c.id = bp.customer_id
+                ORDER BY bp.payment_date DESC, bp.id DESC
+                LIMIT 500
+            ")->fetchAll();
+            $billingCustomers = $pdo->query("
+                SELECT c.id, c.company_name, c.segment, c.stage, c.customer_cid,
+                       c.bandwidth_need_mbps, c.estimated_mrc, c.estimated_otc, c.discount_percent,
+                       c.package_id, p.name AS package_name, p.otc_price AS package_otc_base, p.cost_price AS package_cost_price
+                FROM customers c
+                LEFT JOIN service_packages p ON p.id = c.package_id
+                WHERE c.stage != 'batal'
+                ORDER BY c.company_name ASC, c.id DESC
+            ")->fetchAll();
+        }
+    }
+
     $defaultSegmentPitches = [];
     foreach (['Sekolah', 'Hotel', 'Perusahaan Swasta', 'Mitra Reseller', 'POP'] as $segName) {
         $defaultSegmentPitches[$segName] = getSegmentPitchLines($segName);
@@ -589,6 +708,9 @@ function handleBootstrap(PDO $pdo, array $user): void
         'activities' => $activities,
         'letters' => $letters,
         'directory' => $directory,
+        'billing_invoices' => $billingInvoices,
+        'billing_payments' => $billingPayments,
+        'billing_customers' => $billingCustomers,
         'default_segment_pitches' => $defaultSegmentPitches,
     ]);
 }
@@ -2141,4 +2263,516 @@ function handleSaveSettings(PDO $pdo, array $in): void
         date('Y-m-d H:i:s'),
     ]);
     jsonResponse(['ok' => true]);
+}
+
+function generateNextBillingInvoiceNumber(PDO $pdo, string $issueDate): string
+{
+    $settings = $pdo->query("SELECT brand_code FROM company_settings WHERE id = 1")->fetch() ?: [];
+    $brand = strtoupper(preg_replace('/[^A-Za-z0-9]/', '', (string)($settings['brand_code'] ?? 'VGC')) ?: 'VGC');
+    $ts = strtotime($issueDate ?: date('Y-m-d')) ?: time();
+    $month = (int)date('n', $ts);
+    $year = date('Y', $ts);
+    $roman = romanMonth($month);
+    $count = (int)$pdo->query("SELECT COUNT(*) FROM billing_invoices")->fetchColumn();
+    $seq = $count + 1;
+    do {
+        $num = sprintf('%03d/INV-FIN-%s/%s/%s', $seq, $brand, $roman, $year);
+        $chk = $pdo->prepare("SELECT COUNT(*) FROM billing_invoices WHERE invoice_number = ?");
+        $chk->execute([$num]);
+        if ((int)$chk->fetchColumn() === 0) {
+            return $num;
+        }
+        $seq++;
+    } while (true);
+}
+
+function recalculateInvoicePaymentState(PDO $pdo, int $invoiceId): void
+{
+    $inv = $pdo->prepare("SELECT * FROM billing_invoices WHERE id = ?");
+    $inv->execute([$invoiceId]);
+    $row = $inv->fetch();
+    if (!$row) return;
+
+    $sumStmt = $pdo->prepare("SELECT COALESCE(SUM(amount), 0) FROM billing_payments WHERE invoice_id = ?");
+    $sumStmt->execute([$invoiceId]);
+    $paid = (float)$sumStmt->fetchColumn();
+
+    $lastStmt = $pdo->prepare("SELECT payment_date, method, reference_no FROM billing_payments WHERE invoice_id = ? ORDER BY payment_date DESC, id DESC LIMIT 1");
+    $lastStmt->execute([$invoiceId]);
+    $lastPay = $lastStmt->fetch() ?: null;
+
+    $total = (float)($row['total_amount'] ?? 0);
+    $status = (string)($row['status'] ?? 'unpaid');
+    $today = date('Y-m-d');
+    if ($status !== 'void') {
+        if ($paid >= ($total - 0.5) && $total > 0) {
+            $status = 'paid';
+        } elseif ($paid > 0) {
+            $status = 'partial';
+        } else {
+            $due = (string)($row['due_date'] ?? '');
+            $status = ($due !== '' && $due < $today) ? 'overdue' : 'unpaid';
+        }
+    }
+
+    $pdo->prepare("
+        UPDATE billing_invoices SET
+            paid_amount = ?, status = ?, payment_method = ?, payment_ref = ?, paid_at = ?, updated_at = ?
+        WHERE id = ?
+    ")->execute([
+        round($paid, 2),
+        $status,
+        $lastPay ? (string)$lastPay['method'] : '',
+        $lastPay ? (string)$lastPay['reference_no'] : '',
+        $lastPay ? (string)$lastPay['payment_date'] : '',
+        date('Y-m-d H:i:s'),
+        $invoiceId,
+    ]);
+}
+
+function handleSaveBillingInvoice(PDO $pdo, array $user, array $in): void
+{
+    $id = isset($in['id']) && $in['id'] !== '' ? (int)$in['id'] : null;
+    $customerId = (int)($in['customer_id'] ?? 0);
+    if ($customerId <= 0) {
+        jsonResponse(['error' => 'Pelanggan wajib dipilih untuk menerbitkan invoice.'], 422);
+    }
+
+    $stCust = $pdo->prepare("
+        SELECT c.*, p.name AS pkg_name, p.cost_price AS pkg_cost_price
+        FROM customers c
+        LEFT JOIN service_packages p ON p.id = c.package_id
+        WHERE c.id = ?
+    ");
+    $stCust->execute([$customerId]);
+    $cust = $stCust->fetch();
+    if (!$cust) {
+        jsonResponse(['error' => 'Data pelanggan tidak ditemukan.'], 404);
+    }
+
+    $invType = trim((string)($in['invoice_type'] ?? 'monthly'));
+    if (!in_array($invType, ['monthly', 'activation', 'custom'], true)) {
+        $invType = 'monthly';
+    }
+    $issueDate = trim((string)($in['issue_date'] ?? date('Y-m-d')));
+    $dueDate = trim((string)($in['due_date'] ?? date('Y-m-d', strtotime($issueDate . ' +14 days'))));
+    $billingPeriod = trim((string)($in['billing_period'] ?? date('Y-m', strtotime($issueDate))));
+    $packageName = trim((string)($in['package_name'] ?? ($cust['pkg_name'] ?: ('Internet ' . ($cust['bandwidth_need_mbps'] ?? 100) . ' Mbps'))));
+
+    $rawItems = is_array($in['items'] ?? null) ? $in['items'] : [];
+    $cleanItems = [];
+    $subtotal = 0.0;
+    foreach ($rawItems as $it) {
+        $desc = trim((string)($it['description'] ?? ''));
+        if ($desc === '') continue;
+        $qtyRaw = trim((string)($it['qty'] ?? '1'));
+        $qtyNum = max(0.0, (float)preg_replace('/[^0-9.]/', '', $qtyRaw));
+        if ($qtyNum <= 0) $qtyNum = 1.0;
+        $unitPrice = max(0.0, (float)($it['unit_price'] ?? 0));
+        $amount = isset($it['amount']) && (float)$it['amount'] > 0
+            ? (float)$it['amount']
+            : round($qtyNum * $unitPrice, 2);
+        $cleanItems[] = [
+            'description' => $desc,
+            'qty' => $qtyRaw !== '' ? $qtyRaw : '1',
+            'unit_price' => $unitPrice,
+            'amount' => $amount,
+        ];
+        $subtotal += $amount;
+    }
+
+    if (count($cleanItems) === 0) {
+        jsonResponse(['error' => 'Minimal harus ada 1 rincian item tagihan dengan deskripsi.'], 422);
+    }
+
+    $discount = max(0.0, (float)($in['discount_amount'] ?? 0));
+    $dpp = max(0.0, $subtotal - $discount);
+    $taxRate = max(0.0, min(30.0, (float)($in['tax_rate'] ?? 11)));
+    $taxAmount = round($dpp * ($taxRate / 100.0));
+    $totalAmount = round($dpp + $taxAmount);
+
+    $costAmountInput = isset($in['cost_amount']) && $in['cost_amount'] !== '' ? (float)$in['cost_amount'] : null;
+    if ($costAmountInput !== null && $costAmountInput >= 0) {
+        $costAmount = $costAmountInput;
+    } else {
+        $pkgCost = (float)($cust['pkg_cost_price'] ?? 0);
+        $costAmount = $invType === 'monthly'
+            ? ($pkgCost > 0 ? $pkgCost : round($dpp * 0.65))
+            : round($dpp * 0.65);
+    }
+
+    $notes = trim((string)($in['notes'] ?? ''));
+    $now = date('Y-m-d H:i:s');
+
+    if ($id) {
+        $chk = $pdo->prepare("SELECT * FROM billing_invoices WHERE id = ?");
+        $chk->execute([$id]);
+        $existing = $chk->fetch();
+        if (!$existing) jsonResponse(['error' => 'Invoice tidak ditemukan.'], 404);
+
+        $invNo = trim((string)($in['invoice_number'] ?? '')) ?: (string)$existing['invoice_number'];
+        $dup = $pdo->prepare("SELECT COUNT(*) FROM billing_invoices WHERE invoice_number = ? AND id != ?");
+        $dup->execute([$invNo, $id]);
+        if ((int)$dup->fetchColumn() > 0) {
+            jsonResponse(['error' => "Nomor invoice {$invNo} sudah digunakan."], 422);
+        }
+
+        $pdo->prepare("
+            UPDATE billing_invoices SET
+                customer_id = ?, invoice_number = ?, invoice_type = ?, billing_period = ?,
+                issue_date = ?, due_date = ?, package_name = ?, items_json = ?,
+                subtotal = ?, discount_amount = ?, tax_rate = ?, tax_amount = ?, total_amount = ?,
+                cost_amount = ?, notes = ?, updated_at = ?
+            WHERE id = ?
+        ")->execute([
+            $customerId, $invNo, $invType, $billingPeriod,
+            $issueDate, $dueDate, $packageName, json_encode($cleanItems, JSON_UNESCAPED_UNICODE),
+            $subtotal, $discount, $taxRate, $taxAmount, $totalAmount,
+            $costAmount, $notes, $now, $id,
+        ]);
+        recalculateInvoicePaymentState($pdo, $id);
+        recordAuditLog($pdo, $user, 'update_invoice', 'billing_invoice', $id, "Update invoice {$invNo} ({$cust['company_name']}) total Rp " . number_format($totalAmount, 0, ',', '.'));
+        jsonResponse(['ok' => true, 'id' => $id, 'invoice_number' => $invNo]);
+    }
+
+    $invNo = trim((string)($in['invoice_number'] ?? ''));
+    if ($invNo === '') {
+        $invNo = generateNextBillingInvoiceNumber($pdo, $issueDate);
+    } else {
+        $dup = $pdo->prepare("SELECT COUNT(*) FROM billing_invoices WHERE invoice_number = ?");
+        $dup->execute([$invNo]);
+        if ((int)$dup->fetchColumn() > 0) {
+            jsonResponse(['error' => "Nomor invoice {$invNo} sudah digunakan."], 422);
+        }
+    }
+
+    $status = ($dueDate !== '' && $dueDate < date('Y-m-d')) ? 'overdue' : 'unpaid';
+    $pdo->prepare("
+        INSERT INTO billing_invoices (
+            customer_id, invoice_number, invoice_type, billing_period, issue_date, due_date,
+            package_name, items_json, subtotal, discount_amount, tax_rate, tax_amount, total_amount,
+            cost_amount, paid_amount, status, notes, created_by, created_at, updated_at
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?, ?, ?, ?, ?)
+    ")->execute([
+        $customerId, $invNo, $invType, $billingPeriod, $issueDate, $dueDate,
+        $packageName, json_encode($cleanItems, JSON_UNESCAPED_UNICODE),
+        $subtotal, $discount, $taxRate, $taxAmount, $totalAmount,
+        $costAmount, $status, $notes, $user['full_name'], $now, $now,
+    ]);
+    $newId = (int)$pdo->lastInsertId();
+
+    $pdo->prepare("INSERT INTO activities (customer_id, activity_type, title, description, outcome, created_by, created_at) VALUES (?, 'billing', ?, ?, ?, ?, ?)")
+        ->execute([$customerId, "Terbit Invoice {$invNo}", "Tagihan {$billingPeriod} sebesar " . formatRupiah($totalAmount) . " (Jatuh tempo {$dueDate}).", 'Belum Lunas', $user['full_name'], $now]);
+    recordAuditLog($pdo, $user, 'create_invoice', 'billing_invoice', $newId, "Terbit invoice {$invNo} untuk {$cust['company_name']} Rp " . number_format($totalAmount, 0, ',', '.'));
+
+    jsonResponse(['ok' => true, 'id' => $newId, 'invoice_number' => $invNo]);
+}
+
+function handleGenerateMonthlyInvoices(PDO $pdo, array $user, array $in): void
+{
+    $period = trim((string)($in['billing_period'] ?? date('Y-m')));
+    if (!preg_match('/^\d{4}-\d{2}$/', $period)) {
+        jsonResponse(['error' => 'Format periode tagihan harus YYYY-MM (contoh: 2026-12).'], 422);
+    }
+    $issueDate = trim((string)($in['issue_date'] ?? ($period . '-01')));
+    $dueDate = trim((string)($in['due_date'] ?? date('Y-m-d', strtotime($issueDate . ' +14 days'))));
+    $taxRate = max(0.0, min(30.0, (float)($in['tax_rate'] ?? 11)));
+
+    $custs = $pdo->query("
+        SELECT c.*, p.name AS pkg_name, p.cost_price AS pkg_cost_price, p.otc_price AS pkg_otc_price
+        FROM customers c
+        LEFT JOIN service_packages p ON p.id = c.package_id
+        WHERE c.stage IN ('closing', 'aktivasi', 'aktif') AND c.estimated_mrc > 0
+        ORDER BY c.id ASC
+    ")->fetchAll();
+
+    $chkExist = $pdo->prepare("SELECT COUNT(*) FROM billing_invoices WHERE customer_id = ? AND billing_period = ? AND invoice_type = 'monthly' AND status != 'void'");
+    $insInv = $pdo->prepare("
+        INSERT INTO billing_invoices (
+            customer_id, invoice_number, invoice_type, billing_period, issue_date, due_date,
+            package_name, items_json, subtotal, discount_amount, tax_rate, tax_amount, total_amount,
+            cost_amount, paid_amount, status, notes, created_by, created_at, updated_at
+        ) VALUES (?, ?, 'monthly', ?, ?, ?, ?, ?, ?, 0, ?, ?, ?, ?, 0, ?, ?, ?, ?, ?)
+    ");
+    $insAct = $pdo->prepare("INSERT INTO activities (customer_id, activity_type, title, description, outcome, created_by, created_at) VALUES (?, 'billing', ?, ?, ?, ?, ?)");
+
+    $created = 0;
+    $skipped = 0;
+    $now = date('Y-m-d H:i:s');
+    $today = date('Y-m-d');
+
+    foreach ($custs as $c) {
+        $cid = (int)$c['id'];
+        $chkExist->execute([$cid, $period]);
+        if ((int)$chkExist->fetchColumn() > 0) {
+            $skipped++;
+            continue;
+        }
+
+        $grossMrc = (float)$c['estimated_mrc'];
+        $discPct = max(0.0, min(90.0, (float)($c['discount_percent'] ?? 0)));
+        $netMrc = round($grossMrc * (1 - $discPct / 100.0));
+        if ($netMrc <= 0) {
+            $skipped++;
+            continue;
+        }
+
+        $pkgName = (string)($c['pkg_name'] ?: ('Layanan Internet Korporat ' . ($c['bandwidth_need_mbps'] ?? 100) . ' Mbps'));
+        $items = [[
+            'description' => "Langganan Layanan {$pkgName} ({$c['bandwidth_need_mbps']} Mbps) — Periode {$period}" . ($discPct > 0 ? " (Nett Diskon {$discPct}%)" : ''),
+            'qty' => '1 Bln',
+            'unit_price' => $netMrc,
+            'amount' => $netMrc,
+        ]];
+
+        $taxAmount = round($netMrc * ($taxRate / 100.0));
+        $totalAmount = $netMrc + $taxAmount;
+        $pkgCost = (float)($c['pkg_cost_price'] ?? 0);
+        $costAmount = $pkgCost > 0 ? $pkgCost : round($netMrc * 0.65);
+        $invNo = generateNextBillingInvoiceNumber($pdo, $issueDate);
+        $status = ($dueDate !== '' && $dueDate < $today) ? 'overdue' : 'unpaid';
+
+        $insInv->execute([
+            $cid, $invNo, $period, $issueDate, $dueDate,
+            $pkgName, json_encode($items, JSON_UNESCAPED_UNICODE),
+            $netMrc, $taxRate, $taxAmount, $totalAmount, $costAmount,
+            $status, "Generate otomatis tagihan bulanan periode {$period}.",
+            $user['full_name'], $now, $now,
+        ]);
+        $insAct->execute([$cid, "Auto Invoice {$invNo}", "Terbit tagihan periode {$period}: " . formatRupiah($totalAmount), 'Belum Lunas', $user['full_name'], $now]);
+        $created++;
+    }
+
+    recordAuditLog($pdo, $user, 'generate_monthly_invoices', 'billing_invoice', null, "Generate massal periode {$period}: {$created} terbit, {$skipped} dilewati");
+    jsonResponse(['ok' => true, 'created_count' => $created, 'skipped_count' => $skipped]);
+}
+
+function handleRecordBillingPayment(PDO $pdo, array $user, array $in): void
+{
+    $invoiceId = (int)($in['invoice_id'] ?? 0);
+    $amount = round(max(0.0, (float)($in['amount'] ?? 0)), 2);
+    $payDate = trim((string)($in['payment_date'] ?? date('Y-m-d')));
+    $method = trim((string)($in['method'] ?? 'Transfer Bank'));
+    $refNo = trim((string)($in['reference_no'] ?? ''));
+    $notes = trim((string)($in['notes'] ?? ''));
+
+    if ($invoiceId <= 0 || $amount <= 0) {
+        jsonResponse(['error' => 'Invoice dan nominal pembayaran (> 0) wajib diisi.'], 422);
+    }
+
+    $stInv = $pdo->prepare("SELECT bi.*, c.company_name FROM billing_invoices bi JOIN customers c ON c.id = bi.customer_id WHERE bi.id = ?");
+    $stInv->execute([$invoiceId]);
+    $inv = $stInv->fetch();
+    if (!$inv) jsonResponse(['error' => 'Invoice tidak ditemukan.'], 404);
+    if (($inv['status'] ?? '') === 'void') {
+        jsonResponse(['error' => 'Invoice berstatus VOID/Dibatalkan tidak dapat menerima pembayaran.'], 422);
+    }
+
+    $ym = date('Ym', strtotime($payDate ?: date('Y-m-d')) ?: time());
+    $seq = (int)$pdo->query("SELECT COUNT(*) FROM billing_payments")->fetchColumn() + 1;
+    do {
+        $payNo = sprintf('PAY-%s-%03d', $ym, $seq);
+        $chk = $pdo->prepare("SELECT COUNT(*) FROM billing_payments WHERE payment_number = ?");
+        $chk->execute([$payNo]);
+        if ((int)$chk->fetchColumn() === 0) break;
+        $seq++;
+    } while (true);
+
+    $now = date('Y-m-d H:i:s');
+    $pdo->prepare("
+        INSERT INTO billing_payments (invoice_id, customer_id, payment_number, payment_date, amount, method, reference_no, notes, recorded_by, created_at)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+    ")->execute([$invoiceId, (int)$inv['customer_id'], $payNo, $payDate, $amount, $method, $refNo, $notes, $user['full_name'], $now]);
+
+    recalculateInvoicePaymentState($pdo, $invoiceId);
+
+    $pdo->prepare("INSERT INTO activities (customer_id, activity_type, title, description, outcome, created_by, created_at) VALUES (?, 'payment', ?, ?, ?, ?, ?)")
+        ->execute([(int)$inv['customer_id'], "Pembayaran {$inv['invoice_number']} ({$payNo})", "Diterima pembayaran " . formatRupiah($amount) . " via {$method}" . ($refNo ? " (Ref: {$refNo})" : ''), 'Terbayar', $user['full_name'], $now]);
+    recordAuditLog($pdo, $user, 'record_payment', 'billing_payment', (int)$pdo->lastInsertId(), "Catat bayar {$payNo} u/ {$inv['invoice_number']} ({$inv['company_name']}) Rp " . number_format($amount, 0, ',', '.'));
+
+    jsonResponse(['ok' => true, 'payment_number' => $payNo]);
+}
+
+function handleUpdateBillingInvoiceStatus(PDO $pdo, array $user, array $in): void
+{
+    $id = (int)($in['id'] ?? 0);
+    $newStatus = trim((string)($in['status'] ?? ''));
+    if ($id <= 0 || !in_array($newStatus, ['void', 'unpaid'], true)) {
+        jsonResponse(['error' => 'Parameter status invoice tidak valid.'], 422);
+    }
+    $st = $pdo->prepare("SELECT * FROM billing_invoices WHERE id = ?");
+    $st->execute([$id]);
+    $inv = $st->fetch();
+    if (!$inv) jsonResponse(['error' => 'Invoice tidak ditemukan.'], 404);
+
+    if ($newStatus === 'void') {
+        $pdo->prepare("UPDATE billing_invoices SET status = 'void', updated_at = ? WHERE id = ?")->execute([date('Y-m-d H:i:s'), $id]);
+        recordAuditLog($pdo, $user, 'void_invoice', 'billing_invoice', $id, "Batalkan (VOID) invoice {$inv['invoice_number']}");
+    } else {
+        $pdo->prepare("UPDATE billing_invoices SET status = 'unpaid', updated_at = ? WHERE id = ?")->execute([date('Y-m-d H:i:s'), $id]);
+        recalculateInvoicePaymentState($pdo, $id);
+        recordAuditLog($pdo, $user, 'reopen_invoice', 'billing_invoice', $id, "Aktifkan kembali invoice {$inv['invoice_number']}");
+    }
+    jsonResponse(['ok' => true]);
+}
+
+function handleDeleteBillingInvoice(PDO $pdo, array $user, array $in): void
+{
+    $id = (int)($in['id'] ?? 0);
+    if ($id <= 0) jsonResponse(['error' => 'ID invoice tidak valid.'], 422);
+    $st = $pdo->prepare("SELECT invoice_number FROM billing_invoices WHERE id = ?");
+    $st->execute([$id]);
+    $invNo = $st->fetchColumn();
+    if (!$invNo) jsonResponse(['error' => 'Invoice tidak ditemukan.'], 404);
+
+    $pdo->prepare("DELETE FROM billing_invoices WHERE id = ?")->execute([$id]);
+    recordAuditLog($pdo, $user, 'delete_invoice', 'billing_invoice', $id, "Hapus permanen invoice {$invNo}");
+    jsonResponse(['ok' => true]);
+}
+
+function handleDeleteBillingPayment(PDO $pdo, array $user, array $in): void
+{
+    $id = (int)($in['id'] ?? 0);
+    if ($id <= 0) jsonResponse(['error' => 'ID pembayaran tidak valid.'], 422);
+    $st = $pdo->prepare("SELECT * FROM billing_payments WHERE id = ?");
+    $st->execute([$id]);
+    $pay = $st->fetch();
+    if (!$pay) jsonResponse(['error' => 'Data pembayaran tidak ditemukan.'], 404);
+
+    $pdo->prepare("DELETE FROM billing_payments WHERE id = ?")->execute([$id]);
+    recalculateInvoicePaymentState($pdo, (int)$pay['invoice_id']);
+    recordAuditLog($pdo, $user, 'delete_payment', 'billing_payment', $id, "Hapus pembayaran {$pay['payment_number']} senilai Rp " . number_format((float)$pay['amount'], 0, ',', '.'));
+    jsonResponse(['ok' => true]);
+}
+
+function handleRenderBillingInvoiceHtml(PDO $pdo, array $user, array $in): void
+{
+    $id = (int)($in['id'] ?? 0);
+    if ($id <= 0) jsonResponse(['error' => 'ID invoice tidak valid.'], 422);
+
+    $stInv = $pdo->prepare("SELECT * FROM billing_invoices WHERE id = ?");
+    $stInv->execute([$id]);
+    $inv = $stInv->fetch();
+    if (!$inv) jsonResponse(['error' => 'Invoice tidak ditemukan.'], 404);
+
+    if ($user['role'] === 'pelanggan' && (int)$inv['customer_id'] !== (int)($user['customer_id'] ?? 0)) {
+        jsonResponse(['error' => 'Anda tidak diizinkan mengakses invoice pelanggan lain.'], 403);
+    }
+
+    $stCust = $pdo->prepare("SELECT * FROM customers WHERE id = ?");
+    $stCust->execute([(int)$inv['customer_id']]);
+    $cust = $stCust->fetch() ?: [];
+
+    $stPay = $pdo->prepare("SELECT * FROM billing_payments WHERE invoice_id = ? ORDER BY payment_date ASC, id ASC");
+    $stPay->execute([$id]);
+    $payments = $stPay->fetchAll();
+
+    $settings = $pdo->query("SELECT * FROM company_settings WHERE id = 1")->fetch() ?: [];
+    $built = buildBillingInvoiceHtml($settings, $cust, $inv, $payments);
+
+    jsonResponse([
+        'ok' => true,
+        'letter_number' => (string)$inv['invoice_number'],
+        'subject' => $built['subject'],
+        'recipient_company' => (string)($cust['company_name'] ?? ''),
+        'html' => $built['html'],
+    ]);
+}
+
+function handleRenderFinancialReportHtml(PDO $pdo, array $in): void
+{
+    $periodFilter = trim((string)($in['period'] ?? 'all'));
+    $rows = $pdo->query("
+        SELECT bi.*, c.company_name, c.segment
+        FROM billing_invoices bi
+        JOIN customers c ON c.id = bi.customer_id
+        WHERE bi.status != 'void'
+        ORDER BY bi.issue_date DESC, bi.id DESC
+    ")->fetchAll();
+
+    $filtered = [];
+    foreach ($rows as $r) {
+        $p = (string)($r['billing_period'] ?: substr((string)$r['issue_date'], 0, 7));
+        if ($periodFilter !== '' && $periodFilter !== 'all') {
+            if (strlen($periodFilter) === 4 && substr($p, 0, 4) !== $periodFilter) continue;
+            if (strlen($periodFilter) > 4 && $p !== $periodFilter) continue;
+        }
+        $filtered[] = $r;
+    }
+
+    $summary = [
+        'invoice_count' => count($filtered),
+        'total_billed' => 0.0,
+        'total_dpp' => 0.0,
+        'total_tax' => 0.0,
+        'total_cost' => 0.0,
+        'gross_profit' => 0.0,
+        'margin_pct' => 0.0,
+        'total_paid' => 0.0,
+        'total_receivable' => 0.0,
+        'total_overdue' => 0.0,
+        'collection_pct' => 0.0,
+    ];
+    $monthlyMap = [];
+    $segMap = [];
+    $today = date('Y-m-d');
+
+    foreach ($filtered as $inv) {
+        $dpp = max(0.0, (float)$inv['subtotal'] - (float)$inv['discount_amount']);
+        $tax = (float)$inv['tax_amount'];
+        $total = (float)$inv['total_amount'];
+        $cost = (float)$inv['cost_amount'];
+        $paid = (float)$inv['paid_amount'];
+        $rem = max(0.0, $total - $paid);
+        $isOverdue = ($inv['status'] === 'overdue') || (in_array($inv['status'], ['unpaid', 'partial'], true) && $inv['due_date'] !== '' && $inv['due_date'] < $today);
+
+        $summary['total_billed'] += $total;
+        $summary['total_dpp'] += $dpp;
+        $summary['total_tax'] += $tax;
+        $summary['total_cost'] += $cost;
+        $summary['total_paid'] += $paid;
+        $summary['total_receivable'] += $rem;
+        if ($isOverdue) $summary['total_overdue'] += $rem;
+
+        $pKey = (string)($inv['billing_period'] ?: substr((string)$inv['issue_date'], 0, 7));
+        if (!isset($monthlyMap[$pKey])) {
+            $monthlyMap[$pKey] = ['period' => $pKey, 'count' => 0, 'dpp' => 0.0, 'ppn' => 0.0, 'cost' => 0.0, 'profit' => 0.0, 'cash_in' => 0.0, 'receivable' => 0.0];
+        }
+        $monthlyMap[$pKey]['count']++;
+        $monthlyMap[$pKey]['dpp'] += $dpp;
+        $monthlyMap[$pKey]['ppn'] += $tax;
+        $monthlyMap[$pKey]['cost'] += $cost;
+        $monthlyMap[$pKey]['profit'] += ($dpp - $cost);
+        $monthlyMap[$pKey]['cash_in'] += $paid;
+        $monthlyMap[$pKey]['receivable'] += $rem;
+
+        $seg = (string)($inv['segment'] ?: 'Lainnya');
+        if (!isset($segMap[$seg])) {
+            $segMap[$seg] = ['segment' => $seg, 'count' => 0, 'total_billed' => 0.0, 'cash_in' => 0.0, 'receivable' => 0.0];
+        }
+        $segMap[$seg]['count']++;
+        $segMap[$seg]['total_billed'] += $total;
+        $segMap[$seg]['cash_in'] += $paid;
+        $segMap[$seg]['receivable'] += $rem;
+    }
+
+    $summary['gross_profit'] = $summary['total_dpp'] - $summary['total_cost'];
+    $summary['margin_pct'] = $summary['total_dpp'] > 0 ? ($summary['gross_profit'] / $summary['total_dpp']) * 100.0 : 0.0;
+    $summary['collection_pct'] = $summary['total_billed'] > 0 ? ($summary['total_paid'] / $summary['total_billed']) * 100.0 : 0.0;
+
+    krsort($monthlyMap);
+    $monthlyRows = array_values($monthlyMap);
+    $segmentRows = array_values($segMap);
+    $periodLabel = ($periodFilter === '' || $periodFilter === 'all') ? 'Semua Periode' : $periodFilter;
+
+    $settings = $pdo->query("SELECT * FROM company_settings WHERE id = 1")->fetch() ?: [];
+    $built = buildFinancialReportHtml($settings, $periodLabel, $summary, $monthlyRows, $segmentRows, $filtered);
+
+    jsonResponse([
+        'ok' => true,
+        'letter_number' => 'FIN-RPT/' . date('Y-m-d'),
+        'subject' => $built['subject'],
+        'recipient_company' => (string)($settings['company_name'] ?? 'VIRUZS'),
+        'html' => $built['html'],
+    ]);
 }

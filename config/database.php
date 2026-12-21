@@ -134,6 +134,7 @@ function getDb(): PDO
         }
         migrateRbacSupport($pdo);
         migrateAuditLogSupport($pdo);
+        migrateBillingSupport($pdo);
     } else {
         migrateBrandToViruzs($pdo);
         migrateCoordinatesSupport($pdo);
@@ -145,6 +146,7 @@ function getDb(): PDO
         migrateSidebarBrandingSupport($pdo);
         migrateRbacSupport($pdo);
         migrateAuditLogSupport($pdo);
+        migrateBillingSupport($pdo);
     }
 
     return $pdo;
@@ -174,6 +176,8 @@ function copySqliteDataToMySql(PDO $mysqlPdo, string $sqlitePath): bool
         'letters',
         'prospect_directory',
         'audit_logs',
+        'billing_invoices',
+        'billing_payments',
     ];
 
     $mysqlPdo->exec('SET FOREIGN_KEY_CHECKS = 0');
@@ -202,7 +206,7 @@ function copySqliteDataToMySql(PDO $mysqlPdo, string $sqlitePath): bool
                 $vals = [];
                 foreach ($validCols as $col) {
                     $v = $row[$col] ?? null;
-                    if (in_array($col, ['coverage_area_id', 'package_id', 'assigned_user_id', 'customer_id', 'owner_user_id', 'target_id', 'user_id'], true) && ($v === '' || $v === 0 || $v === '0')) {
+                    if (in_array($col, ['coverage_area_id', 'package_id', 'assigned_user_id', 'customer_id', 'owner_user_id', 'target_id', 'user_id', 'invoice_id'], true) && ($v === '' || $v === 0 || $v === '0')) {
                         $v = null;
                     }
                     $vals[] = $v;
@@ -228,6 +232,7 @@ function syncSqliteToMySqlNow(): array
         }
         migrateRbacSupport($mysqlPdo);
         migrateAuditLogSupport($mysqlPdo);
+        migrateBillingSupport($mysqlPdo);
         return ['ok' => true, 'migrated_from_sqlite' => false, 'message' => 'MySQL aktif & skema siap.'];
     }
     $copied = copySqliteDataToMySql($mysqlPdo, $sqlitePath);
@@ -236,6 +241,7 @@ function syncSqliteToMySqlNow(): array
     }
     migrateRbacSupport($mysqlPdo);
     migrateAuditLogSupport($mysqlPdo);
+    migrateBillingSupport($mysqlPdo);
     return [
         'ok' => true,
         'migrated_from_sqlite' => $copied,
@@ -311,6 +317,111 @@ function migrateAuditLogSupport(PDO $pdo): void
                 detail TEXT NOT NULL DEFAULT '',
                 ip_address TEXT NOT NULL DEFAULT '',
                 created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+            );
+        ");
+    }
+}
+
+function migrateBillingSupport(PDO $pdo): void
+{
+    if (isMySqlDriver($pdo)) {
+        $pdo->exec("
+            CREATE TABLE IF NOT EXISTS billing_invoices (
+                id INT UNSIGNED NOT NULL AUTO_INCREMENT PRIMARY KEY,
+                customer_id INT UNSIGNED NOT NULL,
+                invoice_number VARCHAR(120) NOT NULL UNIQUE,
+                invoice_type VARCHAR(32) NOT NULL DEFAULT 'monthly',
+                billing_period VARCHAR(32) NOT NULL DEFAULT '',
+                issue_date VARCHAR(32) NOT NULL,
+                due_date VARCHAR(32) NOT NULL,
+                package_name VARCHAR(191) NOT NULL DEFAULT '',
+                items_json LONGTEXT NULL,
+                subtotal DOUBLE NOT NULL DEFAULT 0,
+                discount_amount DOUBLE NOT NULL DEFAULT 0,
+                tax_rate DOUBLE NOT NULL DEFAULT 11,
+                tax_amount DOUBLE NOT NULL DEFAULT 0,
+                total_amount DOUBLE NOT NULL DEFAULT 0,
+                cost_amount DOUBLE NOT NULL DEFAULT 0,
+                paid_amount DOUBLE NOT NULL DEFAULT 0,
+                status VARCHAR(24) NOT NULL DEFAULT 'unpaid',
+                payment_method VARCHAR(64) NOT NULL DEFAULT '',
+                payment_ref VARCHAR(120) NOT NULL DEFAULT '',
+                paid_at VARCHAR(32) NOT NULL DEFAULT '',
+                notes TEXT NULL,
+                created_by VARCHAR(191) NOT NULL DEFAULT 'Finance',
+                created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+                updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+                INDEX idx_inv_customer (customer_id),
+                INDEX idx_inv_period (billing_period),
+                INDEX idx_inv_status (status),
+                CONSTRAINT fk_inv_customer FOREIGN KEY (customer_id) REFERENCES customers(id) ON DELETE CASCADE
+            ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+        ");
+        $pdo->exec("
+            CREATE TABLE IF NOT EXISTS billing_payments (
+                id INT UNSIGNED NOT NULL AUTO_INCREMENT PRIMARY KEY,
+                invoice_id INT UNSIGNED NOT NULL,
+                customer_id INT UNSIGNED NOT NULL,
+                payment_number VARCHAR(120) NOT NULL UNIQUE,
+                payment_date VARCHAR(32) NOT NULL,
+                amount DOUBLE NOT NULL DEFAULT 0,
+                method VARCHAR(64) NOT NULL DEFAULT 'Transfer Bank',
+                reference_no VARCHAR(120) NOT NULL DEFAULT '',
+                notes VARCHAR(255) NOT NULL DEFAULT '',
+                recorded_by VARCHAR(191) NOT NULL DEFAULT 'Finance',
+                created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+                INDEX idx_pay_invoice (invoice_id),
+                INDEX idx_pay_customer (customer_id),
+                INDEX idx_pay_date (payment_date),
+                CONSTRAINT fk_pay_invoice FOREIGN KEY (invoice_id) REFERENCES billing_invoices(id) ON DELETE CASCADE,
+                CONSTRAINT fk_pay_customer FOREIGN KEY (customer_id) REFERENCES customers(id) ON DELETE CASCADE
+            ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+        ");
+    } else {
+        $pdo->exec("
+            CREATE TABLE IF NOT EXISTS billing_invoices (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                customer_id INTEGER NOT NULL,
+                invoice_number TEXT NOT NULL UNIQUE,
+                invoice_type TEXT NOT NULL DEFAULT 'monthly',
+                billing_period TEXT NOT NULL DEFAULT '',
+                issue_date TEXT NOT NULL,
+                due_date TEXT NOT NULL,
+                package_name TEXT NOT NULL DEFAULT '',
+                items_json TEXT NULL,
+                subtotal REAL NOT NULL DEFAULT 0,
+                discount_amount REAL NOT NULL DEFAULT 0,
+                tax_rate REAL NOT NULL DEFAULT 11,
+                tax_amount REAL NOT NULL DEFAULT 0,
+                total_amount REAL NOT NULL DEFAULT 0,
+                cost_amount REAL NOT NULL DEFAULT 0,
+                paid_amount REAL NOT NULL DEFAULT 0,
+                status TEXT NOT NULL DEFAULT 'unpaid',
+                payment_method TEXT NOT NULL DEFAULT '',
+                payment_ref TEXT NOT NULL DEFAULT '',
+                paid_at TEXT NOT NULL DEFAULT '',
+                notes TEXT NOT NULL DEFAULT '',
+                created_by TEXT NOT NULL DEFAULT 'Finance',
+                created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+                updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+                FOREIGN KEY (customer_id) REFERENCES customers(id) ON DELETE CASCADE
+            );
+        ");
+        $pdo->exec("
+            CREATE TABLE IF NOT EXISTS billing_payments (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                invoice_id INTEGER NOT NULL,
+                customer_id INTEGER NOT NULL,
+                payment_number TEXT NOT NULL UNIQUE,
+                payment_date TEXT NOT NULL,
+                amount REAL NOT NULL DEFAULT 0,
+                method TEXT NOT NULL DEFAULT 'Transfer Bank',
+                reference_no TEXT NOT NULL DEFAULT '',
+                notes TEXT NOT NULL DEFAULT '',
+                recorded_by TEXT NOT NULL DEFAULT 'Finance',
+                created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+                FOREIGN KEY (invoice_id) REFERENCES billing_invoices(id) ON DELETE CASCADE,
+                FOREIGN KEY (customer_id) REFERENCES customers(id) ON DELETE CASCADE
             );
         ");
     }

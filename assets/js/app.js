@@ -42,8 +42,18 @@ const state = {
   activities: [],
   letters: [],
   directory: [],
+  billingInvoices: [],
+  billingPayments: [],
+  billingCustomers: [],
   selectedCustomerId: null,
   detailTab: 'overview',
+  billing: {
+    tab: 'invoices',
+    statusFilter: 'all',
+    periodFilter: 'all',
+    search: '',
+    reportPeriod: 'all',
+  },
   calc: {
     segment: 'Sekolah',
     scale: 500,
@@ -390,6 +400,7 @@ function applyRoleUiRestrictions() {
   showEl('[data-finder-sub="aktif"]', ['admin', 'sales', 'noc', 'finance'].includes(role));
   showEl('[data-view="packages"]', ['admin', 'sales', 'finance'].includes(role));
   showEl('#navPricelistBtn', ['admin', 'sales', 'finance'].includes(role));
+  showEl('#navBillingBtn', ['admin', 'finance'].includes(role));
   showEl('#navUsersBtn', role === 'admin');
 }
 
@@ -444,6 +455,9 @@ async function reloadData(keepView = true) {
   state.activities = data.activities || [];
   state.letters = data.letters || [];
   state.directory = data.directory || [];
+  state.billingInvoices = data.billing_invoices || [];
+  state.billingPayments = data.billing_payments || [];
+  state.billingCustomers = data.billing_customers || [];
 
   const setText = (id, val) => { const el = document.getElementById(id); if (el) el.textContent = val; };
   setText('sidebarBrandName', state.settings.company_name || 'VIRUZS');
@@ -454,6 +468,7 @@ async function reloadData(keepView = true) {
   setText('navPipelineCount', state.customers.filter((c) => !['aktif', 'batal'].includes(c.stage)).length);
   setText('navPackageCount', state.packages.length);
   setText('navPricelistCount', state.letters.filter((l) => l.letter_type === 'pricelist').length);
+  setText('navBillingUnpaidCount', state.billingInvoices.filter((inv) => ['unpaid', 'partial', 'overdue'].includes(inv.status)).length);
   updateSidebarSubmenuCounts();
 
   if (userRole() === 'admin' && state.view === 'users') {
@@ -828,9 +843,9 @@ window.selectFinderSubmenu = selectFinderSubmenu;
 function switchView(viewName) {
   const role = userRole();
   let allowed = ['dashboard', 'finder', 'packages', 'pricelist'];
-  if (role === 'admin') allowed.push('users');
+  if (role === 'admin') allowed.push('billing', 'users');
   if (role === 'noc') allowed = ['dashboard', 'finder'];
-  if (role === 'finance') allowed = ['dashboard', 'finder', 'packages', 'pricelist'];
+  if (role === 'finance') allowed = ['dashboard', 'finder', 'packages', 'pricelist', 'billing'];
   if (role === 'pelanggan') allowed = ['dashboard'];
 
   let target = allowed.includes(viewName) ? viewName : allowed[0];
@@ -852,6 +867,7 @@ function switchView(viewName) {
     finder: role === 'noc' ? 'Survei & Aktivasi NOC' : (role === 'finance' ? 'Tagihan & Kontrak' : 'Pencarian Pelanggan'),
     packages: 'Paket Internet',
     pricelist: 'List Harga Resmi',
+    billing: 'Invoice Penagihan & Laporan Keuangan',
     users: 'Manajemen User & Hak Akses',
   }[target] || 'Dashboard';
 
@@ -1010,6 +1026,8 @@ function renderView() {
     renderPackages(root);
   } else if (state.view === 'pricelist') {
     renderPricelistPage(root);
+  } else if (state.view === 'billing' && ['admin', 'finance'].includes(userRole())) {
+    renderBillingView(root);
   } else if (state.view === 'users' && userRole() === 'admin') {
     renderUsersView(root);
   } else {
@@ -5775,6 +5793,35 @@ function renderCustomerPortalView(root) {
       </div>
     </div>
 
+    <div class="card" style="margin-bottom:16px;">
+      <div class="card-header">
+        <h4 style="margin:0;">Tagihan &amp; Invoice Resmi Perusahaan (${state.billingInvoices.filter((inv) => inv.status !== 'void').length})</h4>
+      </div>
+      <div class="table-wrap">
+        <table class="data-table">
+          <thead><tr><th>No. Invoice</th><th>Periode</th><th>Jatuh Tempo</th><th>Total Tagihan</th><th>Terbayar / Sisa</th><th>Status</th><th>Dokumen</th></tr></thead>
+          <tbody>
+            ${state.billingInvoices.filter((inv) => inv.status !== 'void').length ? state.billingInvoices.filter((inv) => inv.status !== 'void').map((inv) => {
+              const rem = Math.max(0, Number(inv.total_amount || 0) - Number(inv.paid_amount || 0));
+              return `
+                <tr>
+                  <td><strong>${esc(inv.invoice_number)}</strong><div style="font-size:11px;color:var(--text-muted);">${esc(inv.package_name || '-')}</div></td>
+                  <td>${esc(inv.billing_period || inv.issue_date)}</td>
+                  <td>${esc(inv.due_date)}</td>
+                  <td><strong>${rp(inv.total_amount)}</strong><div style="font-size:11px;color:var(--text-muted);">incl. PPN ${inv.tax_rate || 11}%</div></td>
+                  <td><div style="color:#15803d;font-weight:700;">${rp(inv.paid_amount)}</div><div style="font-size:11px;color:${rem > 0 ? '#b91c1c' : '#64748b'};">Sisa: ${rp(rem)}</div></td>
+                  <td>${invoiceStatusBadge(inv.status)}</td>
+                  <td class="nowrap">
+                    <button type="button" class="btn btn-primary btn-sm" onclick="viewBillingInvoicePdf(${inv.id})">👁 Lihat / Cetak PDF</button>
+                  </td>
+                </tr>
+              `;
+            }).join('') : '<tr><td colspan="7" style="text-align:center;color:var(--text-muted);padding:18px;">Belum ada invoice penagihan yang diterbitkan untuk akun perusahaan Anda.</td></tr>'}
+          </tbody>
+        </table>
+      </div>
+    </div>
+
     <div class="card">
       <div class="card-header">
         <h4 style="margin:0;">Arsip Dokumen Resmi Perusahaan Anda (${myLetters.length})</h4>
@@ -5800,3 +5847,865 @@ function renderCustomerPortalView(root) {
     </div>
   `;
 }
+
+/* ============================================================================
+ * INVOICE PENAGIHAN & LAPORAN KEUANGAN (ADMIN & FINANCE)
+ * ==========================================================================*/
+function invoiceStatusBadge(status) {
+  const map = {
+    paid: ['inv-st-paid', '✓ Lunas'],
+    unpaid: ['inv-st-unpaid', '⏳ Belum Lunas'],
+    partial: ['inv-st-partial', '◐ Dibayar Sebagian'],
+    overdue: ['inv-st-overdue', '⚠ Jatuh Tempo'],
+    void: ['inv-st-void', 'Dibatalkan'],
+  };
+  const [cls, label] = map[status] || map.unpaid;
+  return `<span class="inv-status-badge ${cls}">${label}</span>`;
+}
+
+function computeBillingMetrics(invList) {
+  const active = invList.filter((i) => i.status !== 'void');
+  let totalBilled = 0;
+  let totalDpp = 0;
+  let totalTax = 0;
+  let totalCost = 0;
+  let totalPaid = 0;
+  let totalReceivable = 0;
+  let totalOverdue = 0;
+  const monthlyMap = {};
+  const segMap = {};
+
+  active.forEach((inv) => {
+    const sub = Number(inv.subtotal || 0);
+    const disc = Number(inv.discount_amount || 0);
+    const dpp = Math.max(0, sub - disc);
+    const tax = Number(inv.tax_amount || 0);
+    const total = Number(inv.total_amount || 0);
+    const cost = Number(inv.cost_amount || 0);
+    const paid = Number(inv.paid_amount || 0);
+    const rem = Math.max(0, total - paid);
+
+    totalBilled += total;
+    totalDpp += dpp;
+    totalTax += tax;
+    totalCost += cost;
+    totalPaid += paid;
+    totalReceivable += rem;
+    if (inv.status === 'overdue') totalOverdue += rem;
+
+    const pKey = inv.billing_period || String(inv.issue_date || '').slice(0, 7) || 'Lainnya';
+    if (!monthlyMap[pKey]) {
+      monthlyMap[pKey] = { period: pKey, count: 0, billed: 0, dpp: 0, ppn: 0, cost: 0, profit: 0, cashIn: 0, receivable: 0 };
+    }
+    monthlyMap[pKey].count += 1;
+    monthlyMap[pKey].billed += total;
+    monthlyMap[pKey].dpp += dpp;
+    monthlyMap[pKey].ppn += tax;
+    monthlyMap[pKey].cost += cost;
+    monthlyMap[pKey].profit += (dpp - cost);
+    monthlyMap[pKey].cashIn += paid;
+    monthlyMap[pKey].receivable += rem;
+
+    const seg = inv.segment || 'Lainnya';
+    if (!segMap[seg]) {
+      segMap[seg] = { segment: seg, count: 0, billed: 0, cashIn: 0, receivable: 0, profit: 0 };
+    }
+    segMap[seg].count += 1;
+    segMap[seg].billed += total;
+    segMap[seg].cashIn += paid;
+    segMap[seg].receivable += rem;
+    segMap[seg].profit += (dpp - cost);
+  });
+
+  const grossProfit = totalDpp - totalCost;
+  const marginPct = totalDpp > 0 ? (grossProfit / totalDpp) * 100 : 0;
+  const collectionPct = totalBilled > 0 ? (totalPaid / totalBilled) * 100 : 0;
+
+  const monthlyRows = Object.values(monthlyMap).sort((a, b) => b.period.localeCompare(a.period));
+  const segmentRows = Object.values(segMap).sort((a, b) => b.billed - a.billed);
+
+  return {
+    count: active.length,
+    unpaidCount: active.filter((i) => ['unpaid', 'partial', 'overdue'].includes(i.status)).length,
+    overdueCount: active.filter((i) => i.status === 'overdue').length,
+    totalBilled,
+    totalDpp,
+    totalTax,
+    totalCost,
+    grossProfit,
+    marginPct,
+    totalPaid,
+    totalReceivable,
+    totalOverdue,
+    collectionPct,
+    monthlyRows,
+    segmentRows,
+  };
+}
+
+function setBillingTab(tab) {
+  state.billing.tab = tab;
+  renderView();
+}
+window.setBillingTab = setBillingTab;
+
+function setBillingFilter(key, value) {
+  state.billing[key] = value;
+  renderView();
+}
+window.setBillingFilter = setBillingFilter;
+
+function renderBillingView(root) {
+  const allInv = state.billingInvoices || [];
+  const periods = [...new Set(allInv.map((i) => i.billing_period || String(i.issue_date || '').slice(0, 7)).filter(Boolean))].sort().reverse();
+  const years = [...new Set(periods.map((p) => p.slice(0, 4)).filter(Boolean))].sort().reverse();
+  const overallMetrics = computeBillingMetrics(allInv);
+
+  const tab = state.billing.tab || 'invoices';
+
+  const heroHtml = `
+    <div class="finder-hero" style="margin-bottom:14px;">
+      <div class="finder-hero-left">
+        <div>
+          <h2 class="finder-hero-title">Invoice Penagihan &amp; Laporan Keuangan</h2>
+          <p class="finder-hero-sub">Terbitkan tagihan aktivasi/bulanan otomatis dengan PPN 11%, catat pelunasan kas masuk, dan pantau laba kotor serta piutang perusahaan.</p>
+          <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:10px;">
+            <button type="button" class="btn btn-primary btn-sm" onclick="openInvoiceModal()">+ Terbitkan Invoice Baru</button>
+            <button type="button" class="btn btn-outline btn-sm" style="background:rgba(255,255,255,0.12);color:#fff;border-color:rgba(255,255,255,0.3);" onclick="openBatchInvoiceModal()">⚡ Generate Tagihan Bulanan</button>
+            <button type="button" class="btn btn-outline btn-sm" style="background:rgba(255,255,255,0.12);color:#fff;border-color:rgba(255,255,255,0.3);" onclick="printFinancialReportPdf()">🖨 Cetak Laporan Keuangan PDF</button>
+            <button type="button" class="btn btn-outline btn-sm" style="background:rgba(255,255,255,0.12);color:#fff;border-color:rgba(255,255,255,0.3);" onclick="exportFinancialCsv()">⬇ Export CSV</button>
+          </div>
+        </div>
+        <div class="finder-hero-stats">
+          <div class="finder-stat-chip"><span>🧾 Invoice Aktif</span><strong>${overallMetrics.count}</strong></div>
+          <div class="finder-stat-chip"><span>⏳ Belum Lunas</span><strong>${overallMetrics.unpaidCount} (${overallMetrics.overdueCount} Overdue)</strong></div>
+          <div class="finder-stat-chip"><span>💵 Kas Masuk</span><strong>${rp(overallMetrics.totalPaid)}</strong></div>
+          <div class="finder-stat-chip"><span>📈 Laba Kotor</span><strong>${rp(overallMetrics.grossProfit)}</strong></div>
+        </div>
+      </div>
+    </div>
+
+    <div style="display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap;margin-bottom:14px;">
+      <div class="billing-tabs">
+        <button type="button" class="billing-tab-btn ${tab === 'invoices' ? 'active' : ''}" onclick="setBillingTab('invoices')">🧾 Invoice Penagihan (${allInv.length})</button>
+        <button type="button" class="billing-tab-btn ${tab === 'reports' ? 'active' : ''}" onclick="setBillingTab('reports')">📊 Laporan Keuangan &amp; Laba/Rugi</button>
+      </div>
+    </div>
+  `;
+
+  if (tab === 'reports') {
+    const repPeriod = state.billing.reportPeriod || 'all';
+    const repFiltered = allInv.filter((inv) => {
+      if (inv.status === 'void') return false;
+      const p = inv.billing_period || String(inv.issue_date || '').slice(0, 7);
+      if (repPeriod === 'all') return true;
+      if (repPeriod.length === 4) return p.startsWith(repPeriod);
+      return p === repPeriod;
+    });
+    const m = computeBillingMetrics(repFiltered);
+    const unpaidRows = repFiltered
+      .filter((i) => ['unpaid', 'partial', 'overdue'].includes(i.status))
+      .sort((a, b) => String(a.due_date || '').localeCompare(String(b.due_date || '')));
+    const payFiltered = (state.billingPayments || []).filter((pay) => {
+      if (repPeriod === 'all') return true;
+      const p = pay.billing_period || String(pay.payment_date || '').slice(0, 7);
+      if (repPeriod.length === 4) return p.startsWith(repPeriod);
+      return p === repPeriod;
+    });
+
+    root.innerHTML = heroHtml + `
+      <div class="card" style="margin-bottom:14px;">
+        <div class="card-body" style="padding:12px 15px;display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;">
+          <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;">
+            <strong style="font-size:13px;">Filter Periode Laporan Keuangan:</strong>
+            <select class="form-control" style="width:auto;min-width:210px;" onchange="setBillingFilter('reportPeriod', this.value)">
+              <option value="all" ${repPeriod === 'all' ? 'selected' : ''}>Semua Periode (Keseluruhan)</option>
+              ${years.map((y) => `<option value="${esc(y)}" ${repPeriod === y ? 'selected' : ''}>Tahun ${esc(y)}</option>`).join('')}
+              ${periods.map((p) => `<option value="${esc(p)}" ${repPeriod === p ? 'selected' : ''}>Bulan ${esc(p)}</option>`).join('')}
+            </select>
+          </div>
+          <div style="display:flex;gap:8px;flex-wrap:wrap;">
+            <button type="button" class="btn btn-primary btn-sm" onclick="printFinancialReportPdf()">🖨 Cetak Laporan Resmi A4 (PDF)</button>
+            <button type="button" class="btn btn-outline btn-sm" onclick="exportFinancialCsv()">⬇ Unduh CSV Rekap</button>
+          </div>
+        </div>
+      </div>
+
+      <div class="billing-kpi-grid">
+        <div class="billing-kpi-card">
+          <div class="billing-kpi-label">Kas Masuk Realisasi (Cash-In)</div>
+          <div class="billing-kpi-value" style="color:#15803d;">${rp(m.totalPaid)}</div>
+          <div class="billing-kpi-sub">Collection Rate: <strong>${m.collectionPct.toFixed(1)}%</strong> dari ${rp(m.totalBilled)}</div>
+        </div>
+        <div class="billing-kpi-card">
+          <div class="billing-kpi-label">Omzet Bersih (DPP) &amp; PPN 11%</div>
+          <div class="billing-kpi-value" style="color:#1d4ed8;">${rp(m.totalDpp)}</div>
+          <div class="billing-kpi-sub">Kewajiban PPN 11%: <strong>${rp(m.totalTax)}</strong></div>
+        </div>
+        <div class="billing-kpi-card">
+          <div class="billing-kpi-label">Laba Kotor (DPP − HPP Modal)</div>
+          <div class="billing-kpi-value" style="color:#0f766e;">${rp(m.grossProfit)}</div>
+          <div class="billing-kpi-sub">HPP Modal: ${rp(m.totalCost)} &bull; Margin <strong>${m.marginPct.toFixed(1)}%</strong></div>
+        </div>
+        <div class="billing-kpi-card">
+          <div class="billing-kpi-label">Piutang Usaha (AR Belum Lunas)</div>
+          <div class="billing-kpi-value" style="color:#b91c1c;">${rp(m.totalReceivable)}</div>
+          <div class="billing-kpi-sub">Termasuk Jatuh Tempo: <strong>${rp(m.totalOverdue)}</strong></div>
+        </div>
+      </div>
+
+      <div class="card" style="margin-bottom:14px;">
+        <div class="card-header">
+          <h4 style="margin:0;">Rekap Arus Kas, PPN, HPP &amp; Laba Kotor Per Periode</h4>
+        </div>
+        <div class="table-wrap">
+          <table class="data-table">
+            <thead>
+              <tr>
+                <th>Periode</th>
+                <th>Inv</th>
+                <th>Omzet DPP</th>
+                <th>PPN 11%</th>
+                <th>HPP Modal</th>
+                <th>Laba Kotor</th>
+                <th>Kas Masuk</th>
+                <th>Piutang</th>
+                <th style="min-width:130px;">Rasio Koleksi</th>
+              </tr>
+            </thead>
+            <tbody>
+              ${m.monthlyRows.length ? m.monthlyRows.map((r) => {
+                const cashPct = r.billed > 0 ? Math.min(100, Math.round((r.cashIn / r.billed) * 100)) : 0;
+                const arPct = Math.max(0, 100 - cashPct);
+                return `
+                  <tr>
+                    <td><strong>${esc(r.period)}</strong></td>
+                    <td>${r.count}</td>
+                    <td>${rp(r.dpp)}</td>
+                    <td>${rp(r.ppn)}</td>
+                    <td>${rp(r.cost)}</td>
+                    <td style="color:#15803d;font-weight:700;">${rp(r.profit)}</td>
+                    <td style="color:#1d4ed8;font-weight:700;">${rp(r.cashIn)}</td>
+                    <td style="color:${r.receivable > 0 ? '#b91c1c' : '#64748b'};font-weight:700;">${rp(r.receivable)}</td>
+                    <td>
+                      <div style="font-size:11px;font-weight:700;margin-bottom:3px;">${cashPct}% Lunas</div>
+                      <div class="fin-bar-track"><div class="fin-bar-cash" style="width:${cashPct}%"></div><div class="fin-bar-ar" style="width:${arPct}%"></div></div>
+                    </td>
+                  </tr>
+                `;
+              }).join('') : '<tr><td colspan="9" style="text-align:center;color:var(--text-muted);padding:20px;">Belum ada data invoice pada periode laporan ini.</td></tr>'}
+            </tbody>
+          </table>
+        </div>
+      </div>
+
+      <div class="grid-2" style="margin-bottom:14px;">
+        <div class="card">
+          <div class="card-header"><h4 style="margin:0;">Pendapatan &amp; Profit Per Segmen Pelanggan</h4></div>
+          <div class="table-wrap">
+            <table class="data-table">
+              <thead><tr><th>Segmen</th><th>Inv</th><th>Total Tagihan</th><th>Kas Masuk</th><th>Laba Kotor</th></tr></thead>
+              <tbody>
+                ${m.segmentRows.length ? m.segmentRows.map((s) => `
+                  <tr>
+                    <td>${segmentBadge(s.segment)}</td>
+                    <td>${s.count}</td>
+                    <td><strong>${rp(s.billed)}</strong></td>
+                    <td style="color:#15803d;font-weight:700;">${rp(s.cashIn)}</td>
+                    <td style="color:#0f766e;font-weight:700;">${rp(s.profit)}</td>
+                  </tr>
+                `).join('') : '<tr><td colspan="5" style="text-align:center;color:var(--text-muted);padding:18px;">Belum ada data segmen.</td></tr>'}
+              </tbody>
+            </table>
+          </div>
+        </div>
+
+        <div class="card">
+          <div class="card-header"><h4 style="margin:0;">Piutang Usaha &amp; Pengingat Jatuh Tempo (${unpaidRows.length})</h4></div>
+          <div class="table-wrap">
+            <table class="data-table">
+              <thead><tr><th>Pelanggan / Invoice</th><th>Jatuh Tempo</th><th>Sisa Tagihan</th><th>Aksi Cepat</th></tr></thead>
+              <tbody>
+                ${unpaidRows.length ? unpaidRows.map((inv) => {
+                  const rem = Math.max(0, Number(inv.total_amount || 0) - Number(inv.paid_amount || 0));
+                  return `
+                    <tr>
+                      <td><strong>${esc(inv.company_name)}</strong><div style="font-size:11px;color:var(--text-muted);">${esc(inv.invoice_number)}</div></td>
+                      <td>${esc(inv.due_date)}<div>${invoiceStatusBadge(inv.status)}</div></td>
+                      <td style="color:#b91c1c;font-weight:700;">${rp(rem)}</td>
+                      <td class="nowrap">
+                        <button type="button" class="btn btn-success btn-xs" onclick="openPaymentModal(${inv.id})">💰 Bayar</button>
+                        <button type="button" class="btn btn-outline btn-xs" onclick="sendBillingWaReminder(${inv.id})">💬 WA</button>
+                      </td>
+                    </tr>
+                  `;
+                }).join('') : '<tr><td colspan="4" style="text-align:center;color:#15803d;padding:18px;">🎉 Seluruh invoice pada periode ini sudah lunas!</td></tr>'}
+              </tbody>
+            </table>
+          </div>
+        </div>
+      </div>
+
+      <div class="card">
+        <div class="card-header"><h4 style="margin:0;">Riwayat Kas Masuk / Mutasi Pembayaran Diterima (${payFiltered.length})</h4></div>
+        <div class="table-wrap">
+          <table class="data-table">
+            <thead><tr><th>No. Kwitansi</th><th>Tanggal</th><th>Pelanggan &amp; No. Invoice</th><th>Metode &amp; Ref</th><th>Nominal Masuk</th><th>Dicatat Oleh</th><th>Aksi</th></tr></thead>
+            <tbody>
+              ${payFiltered.length ? payFiltered.map((p) => `
+                <tr>
+                  <td><strong>${esc(p.payment_number)}</strong></td>
+                  <td>${esc(p.payment_date)}</td>
+                  <td><strong>${esc(p.company_name)}</strong><div style="font-size:11px;color:var(--text-muted);">${esc(p.invoice_number)}</div></td>
+                  <td>${esc(p.method)}${p.reference_no ? `<div style="font-size:11px;color:var(--text-muted);">Ref: ${esc(p.reference_no)}</div>` : ''}</td>
+                  <td style="color:#15803d;font-weight:700;">${rp(p.amount)}</td>
+                  <td>${esc(p.recorded_by || '-')}</td>
+                  <td><button type="button" class="btn btn-ghost btn-xs" style="color:#b91c1c;" onclick="deleteBillingPayment(${p.id})" title="Batalkan/hapus catatan pembayaran">🗑</button></td>
+                </tr>
+              `).join('') : '<tr><td colspan="7" style="text-align:center;color:var(--text-muted);padding:18px;">Belum ada catatan pembayaran kas masuk.</td></tr>'}
+            </tbody>
+          </table>
+        </div>
+      </div>
+    `;
+    return;
+  }
+
+  // Sub-tab: Invoice Penagihan
+  const q = (state.billing.search || '').trim().toLowerCase();
+  const stFilter = state.billing.statusFilter || 'all';
+  const perFilter = state.billing.periodFilter || 'all';
+
+  const filteredInv = allInv.filter((inv) => {
+    const p = inv.billing_period || String(inv.issue_date || '').slice(0, 7);
+    if (perFilter !== 'all' && p !== perFilter) return false;
+    if (stFilter !== 'all' && inv.status !== stFilter) return false;
+    if (q) {
+      const hay = `${inv.invoice_number} ${inv.company_name} ${inv.customer_cid || ''} ${inv.package_name || ''}`.toLowerCase();
+      if (!hay.includes(q)) return false;
+    }
+    return true;
+  });
+  const m = computeBillingMetrics(filteredInv);
+
+  root.innerHTML = heroHtml + `
+    <div class="billing-kpi-grid">
+      <div class="billing-kpi-card">
+        <div class="billing-kpi-label">Total Tagihan (Filter Ini)</div>
+        <div class="billing-kpi-value" style="color:#1e3a8a;">${rp(m.totalBilled)}</div>
+        <div class="billing-kpi-sub">${m.count} invoice aktif (DPP: ${rp(m.totalDpp)})</div>
+      </div>
+      <div class="billing-kpi-card">
+        <div class="billing-kpi-label">Sudah Dibayar (Cash-In)</div>
+        <div class="billing-kpi-value" style="color:#15803d;">${rp(m.totalPaid)}</div>
+        <div class="billing-kpi-sub">PPN 11%: ${rp(m.totalTax)}</div>
+      </div>
+      <div class="billing-kpi-card">
+        <div class="billing-kpi-label">Sisa Piutang Usaha</div>
+        <div class="billing-kpi-value" style="color:#b45309;">${rp(m.totalReceivable)}</div>
+        <div class="billing-kpi-sub">${m.unpaidCount} invoice menunggu pelunasan</div>
+      </div>
+      <div class="billing-kpi-card">
+        <div class="billing-kpi-label">Tagihan Jatuh Tempo (Overdue)</div>
+        <div class="billing-kpi-value" style="color:#b91c1c;">${rp(m.totalOverdue)}</div>
+        <div class="billing-kpi-sub">${m.overdueCount} invoice melewati tenggat</div>
+      </div>
+    </div>
+
+    <div class="card">
+      <div class="card-header" style="gap:10px;flex-wrap:wrap;">
+        <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;">
+          <input type="text" class="form-control" style="width:230px;" placeholder="Cari no. invoice, pelanggan, CID..." value="${esc(state.billing.search)}" oninput="setBillingFilter('search', this.value)">
+          <select class="form-control" style="width:auto;" onchange="setBillingFilter('periodFilter', this.value)">
+            <option value="all" ${perFilter === 'all' ? 'selected' : ''}>Semua Periode</option>
+            ${periods.map((p) => `<option value="${esc(p)}" ${perFilter === p ? 'selected' : ''}>${esc(p)}</option>`).join('')}
+          </select>
+          <select class="form-control" style="width:auto;" onchange="setBillingFilter('statusFilter', this.value)">
+            <option value="all" ${stFilter === 'all' ? 'selected' : ''}>Semua Status</option>
+            <option value="unpaid" ${stFilter === 'unpaid' ? 'selected' : ''}>Belum Lunas</option>
+            <option value="partial" ${stFilter === 'partial' ? 'selected' : ''}>Dibayar Sebagian</option>
+            <option value="overdue" ${stFilter === 'overdue' ? 'selected' : ''}>Jatuh Tempo (Overdue)</option>
+            <option value="paid" ${stFilter === 'paid' ? 'selected' : ''}>Lunas</option>
+            <option value="void" ${stFilter === 'void' ? 'selected' : ''}>Dibatalkan (Void)</option>
+          </select>
+        </div>
+        <button type="button" class="btn btn-primary btn-sm" onclick="openInvoiceModal()">+ Buat Invoice</button>
+      </div>
+      <div class="table-wrap">
+        <table class="data-table">
+          <thead>
+            <tr>
+              <th>No. Invoice &amp; Periode</th>
+              <th>Pelanggan &amp; Paket</th>
+              <th>Terbit / Jatuh Tempo</th>
+              <th>Total Tagihan</th>
+              <th>Terbayar / Sisa</th>
+              <th>Status</th>
+              <th>Aksi</th>
+            </tr>
+          </thead>
+          <tbody>
+            ${filteredInv.length ? filteredInv.map((inv) => {
+              const rem = Math.max(0, Number(inv.total_amount || 0) - Number(inv.paid_amount || 0));
+              const canPay = inv.status !== 'void' && inv.status !== 'paid';
+              return `
+                <tr>
+                  <td>
+                    <strong>${esc(inv.invoice_number)}</strong>
+                    <div style="font-size:11px;color:var(--text-muted);">${esc(inv.invoice_type === 'activation' ? 'Aktivasi/OTC' : (inv.invoice_type === 'custom' ? 'Ad-Hoc' : 'Bulanan'))} &bull; ${esc(inv.billing_period || '-')}</div>
+                  </td>
+                  <td>
+                    <strong>${esc(inv.company_name)}</strong> ${segmentBadge(inv.segment)}
+                    <div style="font-size:11px;color:var(--text-muted);">${esc(inv.package_name || '-')} ${inv.customer_cid ? `&bull; CID: ${esc(inv.customer_cid)}` : ''}</div>
+                  </td>
+                  <td>
+                    <div>Terbit: ${esc(inv.issue_date)}</div>
+                    <div style="font-size:11px;color:${inv.status === 'overdue' ? '#b91c1c' : 'var(--text-muted)'};font-weight:${inv.status === 'overdue' ? '700' : '400'};">Tempo: ${esc(inv.due_date)}</div>
+                  </td>
+                  <td>
+                    <strong>${rp(inv.total_amount)}</strong>
+                    <div style="font-size:11px;color:var(--text-muted);">DPP ${rp(Number(inv.subtotal || 0) - Number(inv.discount_amount || 0))} + PPN</div>
+                  </td>
+                  <td>
+                    <div style="color:#15803d;font-weight:700;">${rp(inv.paid_amount)}</div>
+                    <div style="font-size:11px;color:${rem > 0 && inv.status !== 'void' ? '#b91c1c' : 'var(--text-muted)'};">Sisa: ${rp(rem)}</div>
+                  </td>
+                  <td>${invoiceStatusBadge(inv.status)}</td>
+                  <td class="nowrap">
+                    <div style="display:flex;gap:4px;flex-wrap:wrap;">
+                      <button type="button" class="btn btn-primary btn-xs" onclick="viewBillingInvoicePdf(${inv.id})" title="Pratinjau & Cetak PDF Resmi">👁 PDF</button>
+                      ${canPay ? `<button type="button" class="btn btn-success btn-xs" onclick="openPaymentModal(${inv.id})" title="Catat Pembayaran">💰 Bayar</button>` : ''}
+                      ${inv.status !== 'void' && rem > 0 ? `<button type="button" class="btn btn-outline btn-xs" onclick="sendBillingWaReminder(${inv.id})" title="Kirim Pengingat WA">💬 WA</button>` : ''}
+                      <button type="button" class="btn btn-outline btn-xs" onclick="openInvoiceModal(${inv.id})" title="Edit Invoice">Edit</button>
+                      <button type="button" class="btn btn-ghost btn-xs" onclick="toggleVoidInvoice(${inv.id}, '${inv.status === 'void' ? 'unpaid' : 'void'}')">${inv.status === 'void' ? '↩ Aktif' : 'Void'}</button>
+                      <button type="button" class="btn btn-ghost btn-xs" style="color:#b91c1c;" onclick="deleteBillingInvoice(${inv.id})" title="Hapus Permanen">🗑</button>
+                    </div>
+                  </td>
+                </tr>
+              `;
+            }).join('') : '<tr><td colspan="7" style="text-align:center;color:var(--text-muted);padding:26px;">Belum ada data invoice pada filter ini. Klik <strong>+ Terbitkan Invoice Baru</strong> atau <strong>⚡ Generate Tagihan Bulanan</strong>.</td></tr>'}
+          </tbody>
+        </table>
+      </div>
+    </div>
+  `;
+}
+
+function addInvoiceItemRow(item = {}) {
+  const tbody = document.getElementById('invf_items_body');
+  if (!tbody) return;
+  const tr = document.createElement('tr');
+  tr.innerHTML = `
+    <td><input type="text" class="form-control inv-it-desc" placeholder="cth: Langganan Dedicated 100 Mbps" value="${esc(item.description || '')}" required></td>
+    <td><input type="text" class="form-control inv-it-qty" value="${esc(item.qty || '1 Bln')}" oninput="recalcInvoiceRow(this)"></td>
+    <td><input type="number" class="form-control inv-it-unit" min="0" step="1000" value="${Number(item.unit_price || 0)}" oninput="recalcInvoiceRow(this)"></td>
+    <td><input type="number" class="form-control inv-it-amt" min="0" step="1000" value="${Number(item.amount || item.unit_price || 0)}" oninput="recalcInvoiceModalTotals()"></td>
+    <td><button type="button" class="btn btn-ghost btn-xs" style="color:#b91c1c;" onclick="removeInvoiceItemRow(this)">✕</button></td>
+  `;
+  tbody.appendChild(tr);
+  recalcInvoiceModalTotals();
+}
+window.addInvoiceItemRow = addInvoiceItemRow;
+
+function removeInvoiceItemRow(btn) {
+  const tbody = document.getElementById('invf_items_body');
+  if (!tbody) return;
+  if (tbody.querySelectorAll('tr').length <= 1) {
+    toast('Minimal harus ada 1 baris item tagihan.', 'error');
+    return;
+  }
+  btn.closest('tr').remove();
+  recalcInvoiceModalTotals();
+}
+window.removeInvoiceItemRow = removeInvoiceItemRow;
+
+function recalcInvoiceRow(inputEl) {
+  const tr = inputEl.closest('tr');
+  if (!tr) return;
+  const qtyRaw = String(tr.querySelector('.inv-it-qty').value || '1');
+  const qtyNum = parseFloat(qtyRaw.replace(/[^0-9.]/g, '')) || 1;
+  const unitPrice = parseFloat(tr.querySelector('.inv-it-unit').value || '0') || 0;
+  tr.querySelector('.inv-it-amt').value = Math.round(qtyNum * unitPrice);
+  recalcInvoiceModalTotals();
+}
+window.recalcInvoiceRow = recalcInvoiceRow;
+
+function recalcInvoiceModalTotals() {
+  const tbody = document.getElementById('invf_items_body');
+  if (!tbody) return;
+  let subtotal = 0;
+  tbody.querySelectorAll('tr').forEach((tr) => {
+    subtotal += parseFloat(tr.querySelector('.inv-it-amt').value || '0') || 0;
+  });
+  const discount = Math.max(0, parseFloat(document.getElementById('invf_discount')?.value || '0') || 0);
+  const taxRate = Math.max(0, parseFloat(document.getElementById('invf_tax_rate')?.value || '11') || 0);
+  const cost = Math.max(0, parseFloat(document.getElementById('invf_cost_amount')?.value || '0') || 0);
+  const dpp = Math.max(0, subtotal - discount);
+  const tax = Math.round(dpp * (taxRate / 100));
+  const total = dpp + tax;
+  const estProfit = dpp - cost;
+  const box = document.getElementById('invf_live_summary');
+  if (box) {
+    box.innerHTML = `
+      <div><span>DPP Omzet:</span> <strong>${rp(dpp)}</strong></div>
+      <div><span>PPN ${taxRate}%:</span> <strong>${rp(tax)}</strong></div>
+      <div><span>Total Tagihan:</span> <strong style="color:var(--primary);font-size:15px;">${rp(total)}</strong></div>
+      <div><span>Est. Laba Kotor:</span> <strong style="color:${estProfit >= 0 ? '#15803d' : '#b91c1c'};">${rp(estProfit)}</strong></div>
+    `;
+  }
+}
+window.recalcInvoiceModalTotals = recalcInvoiceModalTotals;
+
+function getBillingCustomerPool() {
+  return (state.billingCustomers && state.billingCustomers.length) ? state.billingCustomers : (state.customers || []);
+}
+
+function quickFillInvoiceItems(mode) {
+  const custId = Number(document.getElementById('invf_customer_id')?.value || 0);
+  const cust = getBillingCustomerPool().find((c) => Number(c.id) === custId);
+  if (!cust) return;
+  const pkg = state.packages.find((p) => Number(p.id) === Number(cust.package_id));
+  const pkgName = cust.package_name || pkg?.name || `Layanan Internet ${cust.bandwidth_need_mbps || 100} Mbps`;
+  const mrcNet = getCustomerNetMrc(cust);
+  const otcBase = Number(cust.estimated_otc || pkg?.otc_price || 0);
+  const period = document.getElementById('invf_period')?.value || new Date().toISOString().slice(0, 7);
+
+  document.getElementById('invf_package_name').value = pkgName;
+  const pkgCost = Number(pkg?.cost_price || 0);
+  document.getElementById('invf_cost_amount').value = pkgCost > 0 ? pkgCost : Math.round(mrcNet * 0.65);
+
+  const tbody = document.getElementById('invf_items_body');
+  tbody.innerHTML = '';
+  if (mode === 'activation') {
+    if (otcBase > 0) {
+      addInvoiceItemRow({
+        description: `Biaya Instalasi & Aktivasi Fiber Optik Awal (OTC) - ${pkgName}`,
+        qty: '1 Kali',
+        unit_price: otcBase,
+        amount: otcBase,
+      });
+    }
+    addInvoiceItemRow({
+      description: `Langganan Layanan Internet Bulan Ke-1 (${pkgName}, ${cust.bandwidth_need_mbps || 100} Mbps)`,
+      qty: '1 Bln',
+      unit_price: mrcNet,
+      amount: mrcNet,
+    });
+  } else {
+    addInvoiceItemRow({
+      description: `Langganan Layanan ${pkgName} (${cust.bandwidth_need_mbps || 100} Mbps) — Periode ${period}`,
+      qty: '1 Bln',
+      unit_price: mrcNet,
+      amount: mrcNet,
+    });
+  }
+}
+window.quickFillInvoiceItems = quickFillInvoiceItems;
+
+function onInvoiceCustomerChange() {
+  if (!document.getElementById('invf_id').value) {
+    const type = document.getElementById('invf_type').value === 'activation' ? 'activation' : 'mrc';
+    quickFillInvoiceItems(type);
+  }
+}
+window.onInvoiceCustomerChange = onInvoiceCustomerChange;
+
+function onInvoiceTypeQuickFill() {
+  if (!document.getElementById('invf_id').value) {
+    const type = document.getElementById('invf_type').value === 'activation' ? 'activation' : 'mrc';
+    quickFillInvoiceItems(type);
+  }
+}
+window.onInvoiceTypeQuickFill = onInvoiceTypeQuickFill;
+
+function openInvoiceModal(invId = null) {
+  const selCust = document.getElementById('invf_customer_id');
+  const pool = getBillingCustomerPool();
+  if (!pool.length) {
+    toast('Belum ada data pelanggan di sistem.', 'error');
+    return;
+  }
+  selCust.innerHTML = pool.map((c) => `<option value="${c.id}">${esc(c.company_name)} (${esc(c.segment)})</option>`).join('');
+  const tbody = document.getElementById('invf_items_body');
+  tbody.innerHTML = '';
+
+  const inv = invId ? state.billingInvoices.find((x) => Number(x.id) === Number(invId)) : null;
+  if (inv) {
+    document.getElementById('invoiceFormTitle').textContent = `Edit Invoice ${inv.invoice_number}`;
+    document.getElementById('invf_id').value = inv.id;
+    selCust.value = String(inv.customer_id);
+    document.getElementById('invf_type').value = inv.invoice_type || 'monthly';
+    document.getElementById('invf_number').value = inv.invoice_number || '';
+    document.getElementById('invf_period').value = inv.billing_period || '';
+    document.getElementById('invf_issue_date').value = inv.issue_date || '';
+    document.getElementById('invf_due_date').value = inv.due_date || '';
+    document.getElementById('invf_discount').value = Number(inv.discount_amount || 0);
+    document.getElementById('invf_tax_rate').value = Number(inv.tax_rate ?? 11);
+    document.getElementById('invf_cost_amount').value = Number(inv.cost_amount || 0);
+    document.getElementById('invf_package_name').value = inv.package_name || '';
+    document.getElementById('invf_notes').value = inv.notes || '';
+    let items = [];
+    try { items = JSON.parse(inv.items_json || '[]'); } catch (_) { items = []; }
+    if (!Array.isArray(items) || !items.length) {
+      addInvoiceItemRow({ description: inv.package_name || 'Layanan Internet', qty: '1', unit_price: inv.subtotal, amount: inv.subtotal });
+    } else {
+      items.forEach((it) => addInvoiceItemRow(it));
+    }
+  } else {
+    const today = new Date().toISOString().slice(0, 10);
+    const due = new Date(Date.now() + 14 * 86400000).toISOString().slice(0, 10);
+    document.getElementById('invoiceFormTitle').textContent = 'Terbitkan Invoice Penagihan Baru';
+    document.getElementById('invf_id').value = '';
+    selCust.value = String(pool[0].id);
+    document.getElementById('invf_type').value = 'monthly';
+    document.getElementById('invf_number').value = '';
+    document.getElementById('invf_period').value = today.slice(0, 7);
+    document.getElementById('invf_issue_date').value = today;
+    document.getElementById('invf_due_date').value = due;
+    document.getElementById('invf_discount').value = '0';
+    document.getElementById('invf_tax_rate').value = '11';
+    document.getElementById('invf_notes').value = '';
+    quickFillInvoiceItems('mrc');
+  }
+  recalcInvoiceModalTotals();
+  openModal('invoiceFormModal');
+}
+window.openInvoiceModal = openInvoiceModal;
+
+async function submitBillingInvoice(e) {
+  e.preventDefault();
+  const items = [];
+  document.querySelectorAll('#invf_items_body tr').forEach((tr) => {
+    const description = tr.querySelector('.inv-it-desc').value.trim();
+    if (!description) return;
+    items.push({
+      description,
+      qty: tr.querySelector('.inv-it-qty').value.trim() || '1',
+      unit_price: parseFloat(tr.querySelector('.inv-it-unit').value || '0') || 0,
+      amount: parseFloat(tr.querySelector('.inv-it-amt').value || '0') || 0,
+    });
+  });
+  try {
+    const res = await api('save_billing_invoice', {
+      id: document.getElementById('invf_id').value || null,
+      customer_id: Number(document.getElementById('invf_customer_id').value),
+      invoice_type: document.getElementById('invf_type').value,
+      invoice_number: document.getElementById('invf_number').value.trim(),
+      billing_period: document.getElementById('invf_period').value,
+      issue_date: document.getElementById('invf_issue_date').value,
+      due_date: document.getElementById('invf_due_date').value,
+      package_name: document.getElementById('invf_package_name').value.trim(),
+      discount_amount: parseFloat(document.getElementById('invf_discount').value || '0') || 0,
+      tax_rate: parseFloat(document.getElementById('invf_tax_rate').value || '11') || 0,
+      cost_amount: parseFloat(document.getElementById('invf_cost_amount').value || '0') || 0,
+      notes: document.getElementById('invf_notes').value.trim(),
+      items,
+    });
+    closeModal('invoiceFormModal');
+    toast(`Invoice ${res.invoice_number} berhasil disimpan!`, 'success');
+    await reloadData();
+  } catch (err) {
+    toast(err.message, 'error');
+  }
+}
+window.submitBillingInvoice = submitBillingInvoice;
+
+function openPaymentModal(invId) {
+  const inv = state.billingInvoices.find((x) => Number(x.id) === Number(invId));
+  if (!inv) return;
+  const remaining = Math.max(0, Number(inv.total_amount || 0) - Number(inv.paid_amount || 0));
+  document.getElementById('payf_invoice_id').value = inv.id;
+  document.getElementById('payf_subtitle').textContent = `${inv.invoice_number} — ${inv.company_name}`;
+  document.getElementById('payf_info_box').innerHTML = `
+    <div><strong>Pelanggan:</strong> ${esc(inv.company_name)}</div>
+    <div><strong>Total Tagihan (+PPN):</strong> ${rp(inv.total_amount)} &bull; <strong>Sudah Dibayar:</strong> ${rp(inv.paid_amount)}</div>
+    <div><strong>Sisa Harus Dibayar:</strong> <strong style="color:#b91c1c;">${rp(remaining)}</strong></div>
+  `;
+  document.getElementById('payf_amount').value = Math.round(remaining);
+  document.getElementById('payf_amount').dataset.remaining = String(remaining);
+  document.getElementById('payf_date').value = new Date().toISOString().slice(0, 10);
+  document.getElementById('payf_method').value = 'Transfer Bank';
+  document.getElementById('payf_ref').value = '';
+  document.getElementById('payf_notes').value = '';
+  openModal('paymentFormModal');
+}
+window.openPaymentModal = openPaymentModal;
+
+function fillFullRemainingPayment() {
+  const inp = document.getElementById('payf_amount');
+  if (inp && inp.dataset.remaining) {
+    inp.value = Math.round(parseFloat(inp.dataset.remaining) || 0);
+  }
+}
+window.fillFullRemainingPayment = fillFullRemainingPayment;
+
+async function submitBillingPayment(e) {
+  e.preventDefault();
+  try {
+    const res = await api('record_billing_payment', {
+      invoice_id: Number(document.getElementById('payf_invoice_id').value),
+      amount: parseFloat(document.getElementById('payf_amount').value || '0') || 0,
+      payment_date: document.getElementById('payf_date').value,
+      method: document.getElementById('payf_method').value,
+      reference_no: document.getElementById('payf_ref').value.trim(),
+      notes: document.getElementById('payf_notes').value.trim(),
+    });
+    closeModal('paymentFormModal');
+    toast(`Pembayaran ${res.payment_number} berhasil dicatat!`, 'success');
+    await reloadData();
+  } catch (err) {
+    toast(err.message, 'error');
+  }
+}
+window.submitBillingPayment = submitBillingPayment;
+
+function openBatchInvoiceModal() {
+  const today = new Date().toISOString().slice(0, 10);
+  const due = new Date(Date.now() + 14 * 86400000).toISOString().slice(0, 10);
+  document.getElementById('batch_period').value = today.slice(0, 7);
+  document.getElementById('batch_issue_date').value = today;
+  document.getElementById('batch_due_date').value = due;
+  document.getElementById('batch_tax_rate').value = '11';
+  const eligible = getBillingCustomerPool().filter((c) => ['closing', 'aktivasi', 'aktif'].includes(normalizeSimpleStage(c.stage)) && Number(c.estimated_mrc || 0) > 0);
+  document.getElementById('batch_eligible_info').innerHTML = `Ditemukan <strong>${eligible.length} pelanggan</strong> pada tahap Closing / Aktivasi / Aktif yang siap diterbitkan invoice bulanan. Pelanggan yang sudah memiliki invoice aktif pada periode ini akan dilewati otomatis.`;
+  openModal('batchInvoiceModal');
+}
+window.openBatchInvoiceModal = openBatchInvoiceModal;
+
+async function submitBatchMonthlyInvoices(e) {
+  e.preventDefault();
+  try {
+    const res = await api('generate_monthly_invoices', {
+      billing_period: document.getElementById('batch_period').value,
+      issue_date: document.getElementById('batch_issue_date').value,
+      due_date: document.getElementById('batch_due_date').value,
+      tax_rate: parseFloat(document.getElementById('batch_tax_rate').value || '11') || 0,
+    });
+    closeModal('batchInvoiceModal');
+    toast(`Selesai! ${res.created_count} invoice diterbitkan, ${res.skipped_count} dilewati.`, 'success');
+    await reloadData();
+  } catch (err) {
+    toast(err.message, 'error');
+  }
+}
+window.submitBatchMonthlyInvoices = submitBatchMonthlyInvoices;
+
+async function viewBillingInvoicePdf(invId) {
+  try {
+    const res = await api('render_billing_invoice_html', { id: invId });
+    openPreviewDocumentDirect({
+      letterNumber: res.letter_number,
+      subject: res.subject,
+      recipientCompany: res.recipient_company,
+      html: res.html,
+    });
+  } catch (err) {
+    toast(err.message, 'error');
+  }
+}
+window.viewBillingInvoicePdf = viewBillingInvoicePdf;
+
+async function printFinancialReportPdf() {
+  try {
+    const res = await api('render_financial_report_html', { period: state.billing.reportPeriod || 'all' });
+    openPreviewDocumentDirect({
+      letterNumber: res.letter_number,
+      subject: res.subject,
+      recipientCompany: res.recipient_company,
+      html: res.html,
+    });
+  } catch (err) {
+    toast(err.message, 'error');
+  }
+}
+window.printFinancialReportPdf = printFinancialReportPdf;
+
+async function toggleVoidInvoice(invId, status) {
+  const msg = status === 'void'
+    ? 'Batalkan (VOID) invoice ini? Invoice VOID tidak masuk perhitungan omzet & piutang.'
+    : 'Aktifkan kembali invoice ini?';
+  if (!confirm(msg)) return;
+  try {
+    await api('update_billing_invoice_status', { id: invId, status });
+    toast(status === 'void' ? 'Invoice di-VOID.' : 'Invoice diaktifkan kembali.', 'success');
+    await reloadData();
+  } catch (err) {
+    toast(err.message, 'error');
+  }
+}
+window.toggleVoidInvoice = toggleVoidInvoice;
+
+async function deleteBillingInvoice(invId) {
+  if (!confirm('Hapus permanen invoice ini beserta riwayat pembayarannya?')) return;
+  try {
+    await api('delete_billing_invoice', { id: invId });
+    toast('Invoice dihapus.', 'success');
+    await reloadData();
+  } catch (err) {
+    toast(err.message, 'error');
+  }
+}
+window.deleteBillingInvoice = deleteBillingInvoice;
+
+async function deleteBillingPayment(payId) {
+  if (!confirm('Hapus catatan pembayaran ini dan hitung ulang sisa tagihan invoice?')) return;
+  try {
+    await api('delete_billing_payment', { id: payId });
+    toast('Catatan pembayaran dibatalkan.', 'success');
+    await reloadData();
+  } catch (err) {
+    toast(err.message, 'error');
+  }
+}
+window.deleteBillingPayment = deleteBillingPayment;
+
+function sendBillingWaReminder(invId) {
+  const inv = state.billingInvoices.find((x) => Number(x.id) === Number(invId));
+  if (!inv) return;
+  const rem = Math.max(0, Number(inv.total_amount || 0) - Number(inv.paid_amount || 0));
+  const rawPhone = String(inv.pic_phone || '').replace(/[^0-9]/g, '');
+  const phone = rawPhone.startsWith('0') ? '62' + rawPhone.slice(1) : rawPhone;
+  const s = state.settings;
+  const msg = [
+    `Halo Bapak/Ibu ${inv.pic_name || inv.company_name},`,
+    `Kami dari Divisi Finance ${s.legal_name || s.company_name || 'PT VIRUZS GLOBAL CONNECTION'} menginformasikan rincian tagihan layanan internet:`,
+    `- No. Invoice: *${inv.invoice_number}*`,
+    `- Perusahaan: *${inv.company_name}*`,
+    `- Periode: ${inv.billing_period || '-'}`,
+    `- Jatuh Tempo: *${inv.due_date}*`,
+    `- Sisa Tagihan (+PPN): *${rp(rem)}*`,
+    '',
+    `Pembayaran dapat ditransfer ke *${s.bank_name || ''}* No. Rek *${s.bank_account_no || ''}* a.n *${s.bank_account_name || ''}*.`,
+    'Mohon konfirmasi bukti transfer setelah pembayaran. Terima kasih.',
+  ].join('\n');
+  if (!phone) {
+    navigator.clipboard?.writeText(msg);
+    toast('Nomor WA pelanggan belum diisi; teks tagihan disalin ke clipboard.', 'info');
+    return;
+  }
+  window.open(`https://wa.me/${phone}?text=${encodeURIComponent(msg)}`, '_blank', 'noopener');
+}
+window.sendBillingWaReminder = sendBillingWaReminder;
+
+function exportFinancialCsv() {
+  const rows = state.billingInvoices || [];
+  const header = ['No Invoice', 'Tipe', 'Periode', 'Terbit', 'Jatuh Tempo', 'Pelanggan', 'Segmen', 'Paket', 'DPP', 'PPN', 'Total Tagihan', 'HPP Modal', 'Terbayar', 'Sisa Piutang', 'Status'];
+  const csvRows = [header.join(',')];
+  rows.forEach((inv) => {
+    const dpp = Math.max(0, Number(inv.subtotal || 0) - Number(inv.discount_amount || 0));
+    const rem = Math.max(0, Number(inv.total_amount || 0) - Number(inv.paid_amount || 0));
+    const vals = [
+      inv.invoice_number, inv.invoice_type, inv.billing_period, inv.issue_date, inv.due_date,
+      inv.company_name, inv.segment, inv.package_name, dpp, inv.tax_amount, inv.total_amount,
+      inv.cost_amount, inv.paid_amount, rem, inv.status,
+    ].map((v) => `"${String(v ?? '').replace(/"/g, '""')}"`);
+    csvRows.push(vals.join(','));
+  });
+  const blob = new Blob(['\uFEFF' + csvRows.join('\n')], { type: 'text/csv;charset=utf-8;' });
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(blob);
+  a.download = `Laporan-Keuangan-Invoice-${new Date().toISOString().slice(0, 10)}.csv`;
+  a.click();
+  toast('CSV Laporan Keuangan berhasil diunduh.', 'success');
+}
+window.exportFinancialCsv = exportFinancialCsv;
