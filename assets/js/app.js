@@ -1,5 +1,5 @@
 const STAGES = [
-  { key: 'prospek', aliases: ['prospek', 'kualifikasi'], label: '1. Perkenalan & Prospek', full: 'Perkenalan Resmi & List Harga', desc: 'Surat Perkenalan & List Harga', color: '#0284c7' },
+  { key: 'prospek', aliases: ['prospek', 'kualifikasi'], label: '1. Pengantar & Prospek', full: 'Surat Pengantar & Profil Perusahaan', desc: 'Surat Pengantar & List Harga', color: '#0284c7' },
   { key: 'survei', aliases: ['survei'], label: '2. Survei Lokasi', full: 'Survei Lokasi & GPS', desc: 'Tugas Survei, GPS & Hasil BHS', color: '#d97706' },
   { key: 'penawaran', aliases: ['penawaran', 'closing'], label: '3. Penawaran & Closing', full: 'Penawaran Final & Kontrak', desc: 'Penawaran SPH, PO & Kontrak PKS', color: '#7c3aed' },
   { key: 'aktif', aliases: ['aktivasi', 'aktif'], label: '4. Aktivasi & Aktif', full: 'Aktivasi NOC, BAST & Billing', desc: 'SPK-AKT, Uji NOC, BAST & Invoice', color: '#059669' },
@@ -12,7 +12,7 @@ function normalizeSimpleStage(stage) {
 }
 
 const LETTER_TYPES = [
-  { key: 'intro', code: 'SPK-PNW', label: 'Surat Perkenalan & Pengantar', stageHint: 'Prospek' },
+  { key: 'intro', code: 'SPK-PNW', label: 'Surat Pengantar & Profil Perusahaan', stageHint: 'Prospek' },
   { key: 'pricelist', code: 'LST-HRG', label: 'Penawaran List Harga Resmi', stageHint: 'Penawaran' },
   { key: 'survey_request', code: 'ST-SRV', label: 'Surat Permohonan / Tugas Survei', stageHint: 'Survei' },
   { key: 'survey_result', code: 'BHS', label: 'Berita Hasil Survei Teknis', stageHint: 'Survei' },
@@ -1040,11 +1040,11 @@ const WORKFLOW_STEPS = [
   {
     num: '2',
     subKey: 'prospek',
-    title: 'Perkenalan & List Harga',
-    btnLabel: '1. Perkenalan & Prospek',
+    title: 'Pengantar & List Harga',
+    btnLabel: '1. Pengantar & Prospek',
     color: '#0284c7',
-    desc: 'Kirim Surat Perkenalan (SPK-PNW) & List Harga (LST-HRG). Pastikan prospek tertarik dan cocok kisaran anggaran sebelum survei.',
-    letters: 'Perkenalan & List Harga',
+    desc: 'Kirim Surat Pengantar & Profil Perusahaan (SPK-PNW) dan List Harga (LST-HRG). Pastikan prospek cocok anggaran sebelum survei.',
+    letters: 'Surat Pengantar & List Harga',
   },
   {
     num: '3',
@@ -3348,6 +3348,10 @@ function renderCorrespondence(root) {
 }
 
 async function openStudioForCustomer(customerId, letterType = null) {
+  if (letterType === 'intro') {
+    openLetterCustomizerModal(customerId, null, 'intro');
+    return;
+  }
   try {
     const res = await api('auto_issue_letter', { customer_id: customerId, letter_type: letterType });
     toast(`Surat otomatis diterbitkan: ${res.letter_number}`);
@@ -3910,7 +3914,7 @@ function getDefaultSubjectForType(letterType, companyName, segment) {
         .replace(/\{pelanggan\}/gi, companyName)
         .replace(/\{brand\}/gi, state.settings?.company_name || 'VIRUZS');
     }
-    return `Surat Perkenalan & Profil Layanan Internet Fiber Optik untuk ${companyName}`;
+    return `Surat Pengantar & Profil Perusahaan Layanan Internet Fiber Optik untuk ${companyName}`;
   }
   const map = {
     pricelist: `Penawaran Daftar Harga Layanan Internet Fiber Optik - ${companyName}`,
@@ -3925,7 +3929,7 @@ function getDefaultSubjectForType(letterType, companyName, segment) {
   return map[letterType] || `Surat Resmi - ${companyName}`;
 }
 
-function openLetterCustomizerModal(customerId = null, letterId = null) {
+function openLetterCustomizerModal(customerId = null, letterId = null, forcedType = null) {
   const letter = letterId ? state.letters.find((x) => Number(x.id) === Number(letterId)) : null;
   const targetCustId = letter ? letter.customer_id : customerId;
   const cust = state.customers.find((c) => Number(c.id) === Number(targetCustId));
@@ -3949,7 +3953,7 @@ function openLetterCustomizerModal(customerId = null, letterId = null) {
     prospek: 'intro', kualifikasi: 'intro', survei: 'survey_request',
     penawaran: 'quotation', closing: 'pks', aktivasi: 'spk_activation', aktif: 'bast',
   };
-  const letterType = letter?.letter_type || autoTypeMap[cust.stage] || 'intro';
+  const letterType = forcedType || letter?.letter_type || autoTypeMap[cust.stage] || 'intro';
 
   document.getElementById('lc_letter_id').value = letter ? letter.id : '';
   document.getElementById('lc_customer_id').value = cust.id;
@@ -4890,10 +4894,10 @@ function renderPipelineWorkspace(root, c) {
               <div style="margin-top:14px;padding:12px;border-radius:10px;border:1px solid #bfdbfe;background:#eff6ff;display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;">
                 <div>
                   <strong style="font-size:12.5px;color:#1e3a8a;">1️⃣ Dokumen Pendekatan Awal (Sebelum Survei)</strong>
-                  <div style="font-size:11.5px;color:#475569;">Terbitkan Surat Perkenalan Resmi, lalu lampirkan List Harga bila klien meminta kisaran tarif.</div>
+                  <div style="font-size:11.5px;color:#475569;">Terbitkan Surat Pengantar &amp; Profil Perusahaan (judul bebas diketik), lalu lampirkan List Harga bila klien meminta kisaran tarif.</div>
                 </div>
                 <div style="display:flex;gap:6px;flex-wrap:wrap;">
-                  <button type="button" class="btn btn-primary btn-sm" onclick="openStudioForCustomer(${c.id}, 'intro')">1. ✉️ Surat Perkenalan</button>
+                  <button type="button" class="btn btn-primary btn-sm" onclick="openLetterCustomizerModal(${c.id}, null, 'intro')">1. ✉️ Surat Pengantar &amp; Profil</button>
                   <button type="button" class="btn btn-outline btn-sm" onclick="openRateCardModal(${c.id})">2. 📋 List Harga</button>
                   <button type="button" class="btn btn-outline btn-sm" onclick="openLetterCustomizerModal(${c.id})">⚙️ Custom</button>
                 </div>
@@ -5087,7 +5091,7 @@ function renderPipelineWorkspace(root, c) {
           <div class="letter-seq-group ${normStage === 'prospek' ? 'active' : ''}">
             <div class="letter-seq-title">Tahap 1 • Pendekatan</div>
             <div class="letter-seq-btns">
-              ${canIssueTypeClient('intro') ? `<button type="button" class="btn ${normStage === 'prospek' ? 'btn-primary' : 'btn-outline'} btn-sm" onclick="openStudioForCustomer(${c.id}, 'intro')">1. ✉️ Perkenalan (SPK-PNW)</button>` : ''}
+              ${canIssueTypeClient('intro') ? `<button type="button" class="btn ${normStage === 'prospek' ? 'btn-primary' : 'btn-outline'} btn-sm" onclick="openLetterCustomizerModal(${c.id}, null, 'intro')">1. ✉️ Pengantar &amp; Profil (SPK-PNW)</button>` : ''}
               ${canIssueTypeClient('pricelist') ? `<button type="button" class="btn btn-outline btn-sm" onclick="openRateCardModal(${c.id})">2. 📋 List Harga (LST-HRG)</button>` : ''}
               ${!canIssueTypeClient('intro') && !canIssueTypeClient('pricelist') ? '<small style="color:var(--text-muted);">Dikelola Sales</small>' : ''}
             </div>
@@ -5216,7 +5220,7 @@ function renderPipelineWorkspace(root, c) {
     </div>
 
     <div class="ws-tabs">
-      <button type="button" class="ws-tab-btn ${state.detailTab === 'overview' ? 'active' : ''}" onclick="setDetailTab('overview')">1. Perkenalan &amp; Follow-up</button>
+      <button type="button" class="ws-tab-btn ${state.detailTab === 'overview' ? 'active' : ''}" onclick="setDetailTab('overview')">1. Pengantar &amp; Follow-up</button>
       <button type="button" class="ws-tab-btn ${state.detailTab === 'survey' ? 'active' : ''}" onclick="setDetailTab('survey')">2. Survei Lokasi &amp; GPS</button>
       <button type="button" class="ws-tab-btn ${state.detailTab === 'letters' ? 'active' : ''}" onclick="setDetailTab('letters')">3. Surat &amp; Penawaran (${custLetters.length})</button>
       <button type="button" class="ws-tab-btn ${state.detailTab === 'activation' ? 'active' : ''}" onclick="setDetailTab('activation')">4. Aktivasi &amp; BAST</button>

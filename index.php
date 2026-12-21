@@ -68,7 +68,7 @@ $jsVer = @filemtime(__DIR__ . '/assets/js/app.js') ?: time();
             <span class="login-feature-ico">📄</span>
             <div>
               <strong>Surat Resmi Kop VIRUZS A4</strong>
-              <span>Perkenalan, List Harga, SPH, PKS, SPK Aktivasi &amp; BAST otomatis.</span>
+              <span>Surat Pengantar &amp; Profil, List Harga, SPH, PKS, SPK Aktivasi &amp; BAST.</span>
             </div>
           </div>
           <div class="login-feature-item">
@@ -177,7 +177,7 @@ $jsVer = @filemtime(__DIR__ . '/assets/js/app.js') ?: time();
             <span class="nav-subpill" id="subFinderDirCount">0</span>
           </button>
           <button type="button" class="nav-subitem" data-finder-sub="prospek" onclick="selectFinderSubmenu('prospek')">
-            <span class="nav-sub-left"><span class="nav-dot" style="background:#38bdf8;"></span>1. Perkenalan &amp; Prospek</span>
+            <span class="nav-sub-left"><span class="nav-dot" style="background:#38bdf8;"></span>1. Pengantar &amp; Prospek</span>
             <span class="nav-subpill" id="subFinderProspekCount">0</span>
           </button>
           <button type="button" class="nav-subitem" data-finder-sub="survei" onclick="selectFinderSubmenu('survei')">
@@ -435,7 +435,7 @@ $jsVer = @filemtime(__DIR__ . '/assets/js/app.js') ?: time();
           <div class="form-group">
             <label>Tahap Layanan</label>
             <select class="form-control" name="stage" id="cf_stage">
-              <option value="prospek">1. Perkenalan &amp; Prospek</option>
+              <option value="prospek">1. Pengantar &amp; Prospek</option>
               <option value="survei">2. Survei Lokasi &amp; GPS</option>
               <option value="penawaran">3. Penawaran &amp; Closing</option>
               <option value="aktif">4. Aktivasi NOC &amp; Aktif</option>
@@ -807,7 +807,7 @@ $jsVer = @filemtime(__DIR__ . '/assets/js/app.js') ?: time();
           <div class="form-group">
             <label>Jenis Dokumen Surat</label>
             <select id="lc_type" class="form-control" onchange="onLcTypeChange()">
-              <option value="intro">1. SPK-PNW — Surat Pengantar &amp; Perkenalan</option>
+              <option value="intro">1. SPK-PNW — Surat Pengantar &amp; Profil Perusahaan</option>
               <option value="pricelist">2. LST-HRG — Penawaran List Harga Resmi</option>
               <option value="survey_request">3. ST-SRV — Permohonan / Tugas Survei</option>
               <option value="survey_result">4. BHS — Berita Hasil Survei Teknis</option>
@@ -824,14 +824,14 @@ $jsVer = @filemtime(__DIR__ . '/assets/js/app.js') ?: time();
           </div>
 
           <div class="form-group full">
-            <label>Perihal / Judul Surat *</label>
-            <input type="text" id="lc_subject" class="form-control" required placeholder="cth: Penawaran Kemitraan Layanan Internet Fiber Optik untuk Indomart">
+            <label>Judul / Perihal Surat (Ketik Bebas) *</label>
+            <input type="text" id="lc_subject" class="form-control" required placeholder="Ketik bebas judul / perihal surat, cth: Surat Pengantar & Profil Perusahaan untuk Indomart">
             <div class="otc-presets">
-              <span style="font-size:11px;color:var(--text-muted);">Preset Perihal:</span>
+              <span style="font-size:11px;color:var(--text-muted);">Preset Cepat:</span>
+              <button type="button" class="otc-preset-chip" onclick="applyLcSubjectPreset('Surat Pengantar & Profil Perusahaan Layanan Fiber Optik untuk')">Pengantar &amp; Profil</button>
               <button type="button" class="otc-preset-chip" onclick="applyLcSubjectPreset('Penawaran Kemitraan Layanan Internet Fiber Optik untuk')">Kemitraan Fiber Optik</button>
-              <button type="button" class="otc-preset-chip" onclick="applyLcSubjectPreset('Penawaran Layanan Dedicated Internet Fiber Optik untuk')">Dedicated Internet</button>
+              <button type="button" class="otc-preset-chip" onclick="applyLcSubjectPreset('Permohonan Audiensi & Penawaran Internet Dedicated untuk')">Audiensi &amp; Dedicated</button>
               <button type="button" class="otc-preset-chip" onclick="applyLcSubjectPreset('Proposal Solusi Konektivitas Retail & Cabang untuk')">Retail &amp; Cabang</button>
-              <button type="button" class="otc-preset-chip" onclick="applyLcSubjectPreset('Surat Perkenalan & Profil Layanan Internet Korporat untuk')">Perkenalan Korporat</button>
             </div>
           </div>
         </div>

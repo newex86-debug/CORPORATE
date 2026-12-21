@@ -136,7 +136,7 @@ function buildProfessionalLetter(
         case 'intro':
             $defaultIntroSubject = !empty($segPreset['subject_template'])
                 ? str_replace(['{pelanggan}', '{brand}'], [$customer['company_name'], $company['company_name']], (string)$segPreset['subject_template'])
-                : ("Surat Perkenalan & Profil Layanan Internet Fiber Optik untuk " . $customer['company_name']);
+                : ("Surat Pengantar & Profil Perusahaan Layanan Internet Fiber Optik untuk " . $customer['company_name']);
             $subject = $ovSubject !== '' ? $ovSubject : $defaultIntroSubject;
             $nibTxt = trim((string)($company['nib'] ?? '')) ?: '-';
             $salesPic = trim((string)($customer['assigned_sales'] ?? '')) ?: (string)($company['sales_manager_name'] ?? 'Tim Corporate Sales');
