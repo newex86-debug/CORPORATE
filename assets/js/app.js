@@ -867,7 +867,7 @@ function switchView(viewName) {
     finder: role === 'noc' ? 'Survei & Aktivasi NOC' : (role === 'finance' ? 'Tagihan & Kontrak' : 'Pencarian Pelanggan'),
     packages: 'Paket Internet',
     pricelist: 'List Harga Resmi',
-    billing: 'Invoice Penagihan & Laporan Keuangan',
+    billing: 'Invoice & Keuangan',
     users: 'Manajemen User & Hak Akses',
   }[target] || 'Dashboard';
 
@@ -880,6 +880,7 @@ function switchView(viewName) {
     }
   }
   document.getElementById('pageTitle').textContent = pageTitle;
+  document.querySelector('.app-shell')?.classList.remove('sidebar-mobile-open');
   syncSidebarSubmenuActive();
   renderView();
   window.scrollTo({ top: 0, behavior: 'instant' });
@@ -5222,8 +5223,21 @@ window.submitActivationForm = submitActivationForm;
 
 // GLOBAL EVENT BINDINGS
 document.addEventListener('DOMContentLoaded', () => {
-  document.getElementById('btnToggleSidebar')?.addEventListener('click', () => {
-    document.querySelector('.app-shell')?.classList.toggle('sidebar-collapsed');
+  document.getElementById('btnToggleSidebar')?.addEventListener('click', (e) => {
+    e.stopPropagation();
+    const shell = document.querySelector('.app-shell');
+    if (!shell) return;
+    if (window.innerWidth <= 768) {
+      shell.classList.toggle('sidebar-mobile-open');
+    } else {
+      shell.classList.toggle('sidebar-collapsed');
+    }
+  });
+
+  document.querySelector('.main-area')?.addEventListener('click', () => {
+    if (window.innerWidth <= 768) {
+      document.querySelector('.app-shell')?.classList.remove('sidebar-mobile-open');
+    }
   });
 
   document.querySelectorAll('.nav-item[data-view]').forEach((btn) => {

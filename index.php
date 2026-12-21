@@ -21,6 +21,9 @@ $jsVer = @filemtime(__DIR__ . '/assets/js/app.js') ?: time();
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title><?= $brandName ?> — CRM Pencarian Pelanggan, Aktivasi &amp; Surat Menyurat B2B</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet">
   <link rel="stylesheet" href="assets/css/app.css?v=<?= $cssVer ?>">
 </head>
 <body>
@@ -184,7 +187,7 @@ $jsVer = @filemtime(__DIR__ . '/assets/js/app.js') ?: time();
         <h1 class="page-heading" id="pageTitle">Dashboard</h1>
         <div class="search-box">
           <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/></svg>
-          <input type="text" id="globalSearch" placeholder="Cari instansi, PIC, kota, CID...">
+          <input type="text" id="globalSearch" placeholder="Cari nama, PIC, CID...">
         </div>
       </div>
 
