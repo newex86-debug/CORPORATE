@@ -34,34 +34,92 @@ $jsVer = @filemtime(__DIR__ . '/assets/js/app.js') ?: time();
 <body>
 <!-- Login Gate (Visible only when unauthenticated) -->
 <div class="login-screen no-print" id="loginScreen" style="display:<?= $isLoggedIn ? 'none' : 'flex' ?>;">
-  <div class="login-card">
-    <div class="login-card-header">
-      <div class="login-brand-wrap">
-        <?php if ($sidebarLogoData !== ''): ?>
-          <img src="<?= $sidebarLogoData ?>" alt="<?= $brandName ?>" class="brand-logo-img login-brand-img" style="height:<?= min(54, $sidebarLogoHeight) ?>px;">
-        <?php else: ?>
-          <div class="brand-badge"><?= $brandCode ?></div>
-          <div>
-            <div class="brand-title"><?= $brandName ?></div>
-            <div class="brand-sub">B2B ISP Sales &amp; Activation</div>
+  <div class="login-shell">
+    <aside class="login-showcase">
+      <div class="login-showcase-top">
+        <div class="login-brand-wrap">
+          <?php if ($sidebarLogoData !== ''): ?>
+            <img src="<?= $sidebarLogoData ?>" alt="<?= $brandName ?>" class="brand-logo-img login-brand-img" style="height:<?= min(54, $sidebarLogoHeight) ?>px;">
+          <?php else: ?>
+            <div class="brand-badge"><?= $brandCode ?></div>
+            <div>
+              <div class="brand-title"><?= $brandName ?></div>
+              <div class="brand-sub">B2B ISP Sales &amp; Activation</div>
+            </div>
+          <?php endif; ?>
+        </div>
+        <span class="login-badge-pill">🔐 Multi-Role RBAC</span>
+      </div>
+
+      <div class="login-showcase-mid">
+        <div class="login-eyebrow">ENTERPRISE B2B ISP PLATFORM</div>
+        <h1 class="login-hero-title">Sistem Terpadu Akuisisi, Aktivasi &amp; Penagihan Korporat</h1>
+        <p class="login-hero-sub">Kelola seluruh siklus pelanggan B2B dari penjajakan wilayah hingga pelaporan keuangan dalam satu portal aman.</p>
+
+        <div class="login-feature-list">
+          <div class="login-feature-item">
+            <span class="login-feature-ico">📡</span>
+            <div>
+              <strong>Pencarian &amp; Survei Fiber Optik</strong>
+              <span>Kalkulator bandwidth, koordinat GPS, dan penjadwalan survei NOC.</span>
+            </div>
           </div>
-        <?php endif; ?>
+          <div class="login-feature-item">
+            <span class="login-feature-ico">📄</span>
+            <div>
+              <strong>Surat Resmi Kop VIRUZS A4</strong>
+              <span>Perkenalan, List Harga, SPH, PKS, SPK Aktivasi &amp; BAST otomatis.</span>
+            </div>
+          </div>
+          <div class="login-feature-item">
+            <span class="login-feature-ico">🧾</span>
+            <div>
+              <strong>Invoice PPN 11% &amp; Laba Rugi</strong>
+              <span>Penagihan bulanan massal, pelacakan piutang, dan portal klien.</span>
+            </div>
+          </div>
+        </div>
       </div>
-      <div class="login-badge-pill">🔐 Akses Terproteksi Multi-Role</div>
-    </div>
-    <form id="loginForm" class="login-card-body" onsubmit="submitLoginForm(event)">
-      <h2 style="margin:0 0 4px;font-size:18px;font-weight:800;color:#0f172a;">Masuk ke Aplikasi CRM</h2>
-      <p style="margin:0 0 14px;font-size:12.5px;color:var(--text-muted);">Data prospek, teknis NOC, penagihan Finance, dan portal pelanggan terpisah sesuai peran masing-masing.</p>
+
+      <div class="login-showcase-foot">
+        <span><?= htmlspecialchars((string)($settings['legal_name'] ?? 'PT VIRUZS GLOBAL CONNECTION'), ENT_QUOTES, 'UTF-8') ?></span>
+        <span>v2.0 • Terenkripsi Sesi</span>
+      </div>
+    </aside>
+
+    <form id="loginForm" class="login-form-panel" onsubmit="submitLoginForm(event)">
+      <div class="login-form-head">
+        <h2>Masuk ke Akun Anda</h2>
+        <p>Gunakan akun resmi Admin, Sales, NOC, Finance, atau Portal Pelanggan untuk mengakses workspace sesuai wewenang.</p>
+      </div>
+
       <div id="loginError" class="login-error" style="display:none;"></div>
-      <div class="form-group" style="margin-bottom:10px;">
-        <label>Username *</label>
-        <input type="text" id="login_username" class="form-control" autocomplete="username" required placeholder="cth: admin, sales1, noc, finance, pelanggan">
+
+      <div class="login-field">
+        <label for="login_username">Username</label>
+        <div class="login-input-wrap">
+          <span class="login-input-ico" aria-hidden="true">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"/><circle cx="12" cy="7" r="4"/></svg>
+          </span>
+          <input type="text" id="login_username" class="form-control login-input" autocomplete="username" required placeholder="Masukkan username Anda">
+        </div>
       </div>
-      <div class="form-group" style="margin-bottom:14px;">
-        <label>Password *</label>
-        <input type="password" id="login_password" class="form-control" autocomplete="current-password" required placeholder="Masukkan password Anda">
+
+      <div class="login-field">
+        <label for="login_password">Password</label>
+        <div class="login-input-wrap">
+          <span class="login-input-ico" aria-hidden="true">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="11" width="18" height="11" rx="2" ry="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg>
+          </span>
+          <input type="password" id="login_password" class="form-control login-input login-input-pw" autocomplete="current-password" required placeholder="Masukkan password Anda">
+          <button type="button" class="login-pw-toggle" id="btnToggleLoginPw" onclick="toggleLoginPasswordVisibility()" title="Tampilkan / Sembunyikan Password" aria-label="Tampilkan atau sembunyikan password">👁</button>
+        </div>
       </div>
-      <button type="submit" class="btn btn-primary" id="btnLoginSubmit" style="width:100%;justify-content:center;padding:10px 14px;font-size:13.5px;">Masuk Sekarang →</button>
+
+      <button type="submit" class="btn btn-primary login-submit-btn" id="btnLoginSubmit">
+        <span>Masuk Sekarang</span>
+        <span aria-hidden="true">→</span>
+      </button>
 
       <?php if (!$hideDemoLogin): ?>
       <div class="login-demo-box">

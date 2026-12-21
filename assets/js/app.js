@@ -292,6 +292,16 @@ function showAppShell() {
   if (app) app.style.display = 'flex';
 }
 
+function toggleLoginPasswordVisibility() {
+  const pw = document.getElementById('login_password');
+  const btn = document.getElementById('btnToggleLoginPw');
+  if (!pw) return;
+  const show = pw.type === 'password';
+  pw.type = show ? 'text' : 'password';
+  if (btn) btn.textContent = show ? '🙈' : '👁';
+}
+window.toggleLoginPasswordVisibility = toggleLoginPasswordVisibility;
+
 function fillDemoLogin(username, password) {
   const uEl = document.getElementById('login_username');
   const pEl = document.getElementById('login_password');
@@ -305,9 +315,14 @@ window.fillDemoLogin = fillDemoLogin;
 async function submitLoginForm(e) {
   e.preventDefault();
   const errEl = document.getElementById('loginError');
+  const btn = document.getElementById('btnLoginSubmit');
   if (errEl) errEl.style.display = 'none';
   const username = document.getElementById('login_username')?.value.trim() || '';
   const password = document.getElementById('login_password')?.value || '';
+  if (btn) {
+    btn.disabled = true;
+    btn.innerHTML = '<span>Memverifikasi...</span>';
+  }
   try {
     const res = await api('login', { username, password });
     state.user = res.user;
@@ -328,6 +343,11 @@ async function submitLoginForm(e) {
       errEl.style.display = 'block';
     } else {
       toast(err.message, 'error');
+    }
+  } finally {
+    if (btn) {
+      btn.disabled = false;
+      btn.innerHTML = '<span>Masuk Sekarang</span><span aria-hidden="true">→</span>';
     }
   }
 }
