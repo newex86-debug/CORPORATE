@@ -2,8 +2,72 @@
 declare(strict_types=1);
 
 /**
- * Database connection & automatic schema initialization + seeding (SQLite via PDO).
+ * Database connection & automatic schema initialization + seeding (MySQL primary via PDO, with safe SQLite fallback).
  */
+function loadDbConfig(): array
+{
+    $cfgPath = __DIR__ . '/db_config.php';
+    $cfg = file_exists($cfgPath) ? require $cfgPath : [];
+    return is_array($cfg) ? $cfg : [];
+}
+
+function &dbRuntimeState(): array
+{
+    static $info = [
+        'configured_driver' => 'mysql',
+        'active_driver' => 'sqlite',
+        'host' => '127.0.0.1',
+        'port' => 3306,
+        'dbname' => 'viruzs_corporate',
+        'sqlite_path' => '',
+        'fallback_used' => false,
+        'fallback_reason' => '',
+    ];
+    return $info;
+}
+
+function getDbInfo(): array
+{
+    return dbRuntimeState();
+}
+
+function isMySqlDriver(PDO $pdo): bool
+{
+    return $pdo->getAttribute(PDO::ATTR_DRIVER_NAME) === 'mysql';
+}
+
+function isDuplicateKeyException(PDOException $e): bool
+{
+    $msg = $e->getMessage();
+    $code = (string)$e->getCode();
+    return $code === '23000'
+        || str_contains($msg, 'UNIQUE')
+        || str_contains($msg, 'Duplicate entry')
+        || str_contains($msg, '1062');
+}
+
+function openMySqlPdo(array $mysqlCfg): PDO
+{
+    $host = (string)($mysqlCfg['host'] ?? '127.0.0.1');
+    $port = (int)($mysqlCfg['port'] ?? 3306);
+    $dbname = preg_replace('/[^A-Za-z0-9_]/', '', (string)($mysqlCfg['dbname'] ?? 'viruzs_corporate')) ?: 'viruzs_corporate';
+    $user = (string)($mysqlCfg['username'] ?? 'root');
+    $pass = (string)($mysqlCfg['password'] ?? '');
+    $charset = (string)($mysqlCfg['charset'] ?? 'utf8mb4');
+
+    $serverDsn = "mysql:host={$host};port={$port};charset={$charset}";
+    $pdo = new PDO($serverDsn, $user, $pass, [
+        PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION,
+        PDO::ATTR_DEFAULT_FETCH_MODE => PDO::FETCH_ASSOC,
+        PDO::ATTR_EMULATE_PREPARES => false,
+        PDO::ATTR_TIMEOUT => 2,
+    ]);
+    $pdo->exec("CREATE DATABASE IF NOT EXISTS `{$dbname}` CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci");
+    $pdo->exec("USE `{$dbname}`");
+    $pdo->exec("SET NAMES utf8mb4");
+    return $pdo;
+}
+
 function getDb(): PDO
 {
     static $pdo = null;
@@ -11,24 +75,65 @@ function getDb(): PDO
         return $pdo;
     }
 
+    $cfg = loadDbConfig();
+    $configuredDriver = strtolower((string)($cfg['driver'] ?? 'mysql'));
+    $allowFallback = !array_key_exists('auto_fallback_sqlite', $cfg) || !empty($cfg['auto_fallback_sqlite']);
+
     $storageDir = __DIR__ . '/../storage';
     if (!is_dir($storageDir)) {
         mkdir($storageDir, 0775, true);
     }
+    $sqlitePath = (string)($cfg['sqlite']['path'] ?? ($storageDir . '/corporate_isp.sqlite'));
 
-    $dbPath = $storageDir . '/corporate_isp.sqlite';
-    $isNew = !file_exists($dbPath);
+    $info = &dbRuntimeState();
+    $info['configured_driver'] = $configuredDriver;
+    $info['host'] = (string)($cfg['mysql']['host'] ?? '127.0.0.1');
+    $info['port'] = (int)($cfg['mysql']['port'] ?? 3306);
+    $info['dbname'] = (string)($cfg['mysql']['dbname'] ?? 'viruzs_corporate');
+    $info['sqlite_path'] = $sqlitePath;
 
-    $pdo = new PDO('sqlite:' . $dbPath);
-    $pdo->setAttribute(PDO::ATTR_ERRMODE, PDO::ERRMODE_EXCEPTION);
-    $pdo->setAttribute(PDO::ATTR_DEFAULT_FETCH_MODE, PDO::FETCH_ASSOC);
-    $pdo->exec('PRAGMA foreign_keys = ON;');
-    $pdo->exec('PRAGMA journal_mode = WAL;');
+    $activeDriver = $configuredDriver;
+    $isNew = false;
+
+    if ($configuredDriver === 'mysql') {
+        try {
+            $pdo = openMySqlPdo($cfg['mysql'] ?? []);
+            $info['active_driver'] = 'mysql';
+            $info['fallback_used'] = false;
+            $info['fallback_reason'] = '';
+        } catch (Throwable $e) {
+            if (!$allowFallback) {
+                throw $e;
+            }
+            $activeDriver = 'sqlite';
+            $info['active_driver'] = 'sqlite';
+            $info['fallback_used'] = true;
+            $info['fallback_reason'] = $e->getMessage();
+        }
+    }
+
+    if ($activeDriver === 'sqlite') {
+        $isNew = !file_exists($sqlitePath);
+        $pdo = new PDO('sqlite:' . $sqlitePath);
+        $pdo->setAttribute(PDO::ATTR_ERRMODE, PDO::ERRMODE_EXCEPTION);
+        $pdo->setAttribute(PDO::ATTR_DEFAULT_FETCH_MODE, PDO::FETCH_ASSOC);
+        $pdo->exec('PRAGMA foreign_keys = ON;');
+        $pdo->exec('PRAGMA journal_mode = WAL;');
+        $info['active_driver'] = 'sqlite';
+    }
 
     initializeSchema($pdo);
-    if ($isNew || isDatabaseEmpty($pdo)) {
-        seedInitialData($pdo);
+    if (isDatabaseEmpty($pdo)) {
+        if (isMySqlDriver($pdo) && file_exists($sqlitePath) && filesize($sqlitePath) > 0) {
+            $migrated = copySqliteDataToMySql($pdo, $sqlitePath);
+            if (!$migrated) {
+                seedInitialData($pdo);
+            }
+        } else {
+            seedInitialData($pdo);
+        }
         migrateRbacSupport($pdo);
+        migrateAuditLogSupport($pdo);
     } else {
         migrateBrandToViruzs($pdo);
         migrateCoordinatesSupport($pdo);
@@ -39,9 +144,103 @@ function getDb(): PDO
         migrateSimplePackageColumns($pdo);
         migrateSidebarBrandingSupport($pdo);
         migrateRbacSupport($pdo);
+        migrateAuditLogSupport($pdo);
     }
 
     return $pdo;
+}
+
+function copySqliteDataToMySql(PDO $mysqlPdo, string $sqlitePath): bool
+{
+    if (!file_exists($sqlitePath)) {
+        return false;
+    }
+    $sq = new PDO('sqlite:' . $sqlitePath);
+    $sq->setAttribute(PDO::ATTR_ERRMODE, PDO::ERRMODE_EXCEPTION);
+    $sq->setAttribute(PDO::ATTR_DEFAULT_FETCH_MODE, PDO::FETCH_ASSOC);
+
+    $hasSettings = (int)$sq->query("SELECT COUNT(*) FROM company_settings")->fetchColumn();
+    if ($hasSettings === 0) {
+        return false;
+    }
+
+    $tablesOrder = [
+        'company_settings',
+        'coverage_areas',
+        'service_packages',
+        'customers',
+        'users',
+        'activities',
+        'letters',
+        'prospect_directory',
+        'audit_logs',
+    ];
+
+    $mysqlPdo->exec('SET FOREIGN_KEY_CHECKS = 0');
+    try {
+        foreach (array_reverse($tablesOrder) as $tbl) {
+            $mysqlPdo->exec("DELETE FROM `{$tbl}`");
+        }
+        foreach ($tablesOrder as $tbl) {
+            $sqCheck = $sq->query("SELECT name FROM sqlite_master WHERE type='table' AND name=" . $sq->quote($tbl))->fetchColumn();
+            if (!$sqCheck) {
+                continue;
+            }
+            $rows = $sq->query("SELECT * FROM `{$tbl}`")->fetchAll();
+            if (!$rows) {
+                continue;
+            }
+            $mysqlCols = array_column($mysqlPdo->query("SHOW COLUMNS FROM `{$tbl}`")->fetchAll(), 'Field');
+            $validCols = array_values(array_intersect(array_keys($rows[0]), $mysqlCols));
+            if (!$validCols) {
+                continue;
+            }
+            $colSql = implode(', ', array_map(fn($c) => "`{$c}`", $validCols));
+            $phSql = implode(', ', array_fill(0, count($validCols), '?'));
+            $ins = $mysqlPdo->prepare("INSERT INTO `{$tbl}` ({$colSql}) VALUES ({$phSql})");
+            foreach ($rows as $row) {
+                $vals = [];
+                foreach ($validCols as $col) {
+                    $v = $row[$col] ?? null;
+                    if (in_array($col, ['coverage_area_id', 'package_id', 'assigned_user_id', 'customer_id', 'owner_user_id', 'target_id', 'user_id'], true) && ($v === '' || $v === 0 || $v === '0')) {
+                        $v = null;
+                    }
+                    $vals[] = $v;
+                }
+                $ins->execute($vals);
+            }
+        }
+    } finally {
+        $mysqlPdo->exec('SET FOREIGN_KEY_CHECKS = 1');
+    }
+    return true;
+}
+
+function syncSqliteToMySqlNow(): array
+{
+    $cfg = loadDbConfig();
+    $sqlitePath = (string)($cfg['sqlite']['path'] ?? (__DIR__ . '/../storage/corporate_isp.sqlite'));
+    $mysqlPdo = openMySqlPdo($cfg['mysql'] ?? []);
+    initializeSchema($mysqlPdo);
+    if (!file_exists($sqlitePath) || filesize($sqlitePath) === 0) {
+        if (isDatabaseEmpty($mysqlPdo)) {
+            seedInitialData($mysqlPdo);
+        }
+        migrateRbacSupport($mysqlPdo);
+        migrateAuditLogSupport($mysqlPdo);
+        return ['ok' => true, 'migrated_from_sqlite' => false, 'message' => 'MySQL aktif & skema siap.'];
+    }
+    $copied = copySqliteDataToMySql($mysqlPdo, $sqlitePath);
+    if (!$copied && isDatabaseEmpty($mysqlPdo)) {
+        seedInitialData($mysqlPdo);
+    }
+    migrateRbacSupport($mysqlPdo);
+    migrateAuditLogSupport($mysqlPdo);
+    return [
+        'ok' => true,
+        'migrated_from_sqlite' => $copied,
+        'message' => $copied ? 'Seluruh data SQLite berhasil dimigrasikan ke MySQL!' : 'Database MySQL siap digunakan.',
+    ];
 }
 
 function migrateSimplePackageColumns(PDO $pdo): void
@@ -63,36 +262,78 @@ function migrateSimplePackageColumns(PDO $pdo): void
 function migrateLetterPresetsSupport(PDO $pdo): void
 {
     if (!tableHasColumn($pdo, 'company_settings', 'custom_letter_presets')) {
-        $pdo->exec("ALTER TABLE company_settings ADD COLUMN custom_letter_presets TEXT NOT NULL DEFAULT '{}'");
+        $colDef = isMySqlDriver($pdo) ? "LONGTEXT NULL" : "TEXT NOT NULL DEFAULT '{}'";
+        $pdo->exec("ALTER TABLE company_settings ADD COLUMN custom_letter_presets {$colDef}");
     }
 }
 
 function migrateSidebarBrandingSupport(PDO $pdo): void
 {
     if (!tableHasColumn($pdo, 'company_settings', 'sidebar_logo_data')) {
-        $pdo->exec("ALTER TABLE company_settings ADD COLUMN sidebar_logo_data TEXT NOT NULL DEFAULT ''");
+        $colDef = isMySqlDriver($pdo) ? "LONGTEXT NULL" : "TEXT NOT NULL DEFAULT ''";
+        $pdo->exec("ALTER TABLE company_settings ADD COLUMN sidebar_logo_data {$colDef}");
     }
     if (!tableHasColumn($pdo, 'company_settings', 'sidebar_show_text')) {
-        $pdo->exec("ALTER TABLE company_settings ADD COLUMN sidebar_show_text INTEGER NOT NULL DEFAULT 1");
+        $colDef = isMySqlDriver($pdo) ? "TINYINT(1) NOT NULL DEFAULT 1" : "INTEGER NOT NULL DEFAULT 1";
+        $pdo->exec("ALTER TABLE company_settings ADD COLUMN sidebar_show_text {$colDef}");
+    }
+}
+
+function migrateAuditLogSupport(PDO $pdo): void
+{
+    if (isMySqlDriver($pdo)) {
+        $pdo->exec("
+            CREATE TABLE IF NOT EXISTS `audit_logs` (
+                `id` INT UNSIGNED NOT NULL AUTO_INCREMENT PRIMARY KEY,
+                `user_id` INT UNSIGNED NULL DEFAULT NULL,
+                `username` VARCHAR(64) NOT NULL DEFAULT '',
+                `user_role` VARCHAR(32) NOT NULL DEFAULT '',
+                `action` VARCHAR(80) NOT NULL,
+                `target_type` VARCHAR(64) NOT NULL DEFAULT '',
+                `target_id` INT NULL DEFAULT NULL,
+                `detail` TEXT NULL,
+                `ip_address` VARCHAR(64) NOT NULL DEFAULT '',
+                `created_at` DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+                INDEX `idx_audit_created` (`created_at`),
+                INDEX `idx_audit_action` (`action`)
+            ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+        ");
+    } else {
+        $pdo->exec("
+            CREATE TABLE IF NOT EXISTS audit_logs (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                user_id INTEGER NULL,
+                username TEXT NOT NULL DEFAULT '',
+                user_role TEXT NOT NULL DEFAULT '',
+                action TEXT NOT NULL,
+                target_type TEXT NOT NULL DEFAULT '',
+                target_id INTEGER NULL,
+                detail TEXT NOT NULL DEFAULT '',
+                ip_address TEXT NOT NULL DEFAULT '',
+                created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+            );
+        ");
     }
 }
 
 function migrateRbacSupport(PDO $pdo): void
 {
-    $pdo->exec("
-        CREATE TABLE IF NOT EXISTS users (
-            id INTEGER PRIMARY KEY AUTOINCREMENT,
-            username TEXT NOT NULL UNIQUE,
-            password_hash TEXT NOT NULL,
-            full_name TEXT NOT NULL,
-            role TEXT NOT NULL,
-            customer_id INTEGER NULL,
-            is_active INTEGER NOT NULL DEFAULT 1,
-            created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
-            updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
-            FOREIGN KEY (customer_id) REFERENCES customers(id) ON DELETE SET NULL
-        );
-    ");
+    if (!isMySqlDriver($pdo)) {
+        $pdo->exec("
+            CREATE TABLE IF NOT EXISTS users (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                username TEXT NOT NULL UNIQUE,
+                password_hash TEXT NOT NULL,
+                full_name TEXT NOT NULL,
+                role TEXT NOT NULL,
+                customer_id INTEGER NULL,
+                is_active INTEGER NOT NULL DEFAULT 1,
+                created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+                updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+                FOREIGN KEY (customer_id) REFERENCES customers(id) ON DELETE SET NULL
+            );
+        ");
+    }
 
     if (!tableHasColumn($pdo, 'customers', 'assigned_user_id')) {
         $pdo->exec("ALTER TABLE customers ADD COLUMN assigned_user_id INTEGER NULL");
@@ -171,7 +412,13 @@ function migrateInstallPricingSupport(PDO $pdo): void
 
 function tableHasColumn(PDO $pdo, string $table, string $column): bool
 {
-    $cols = $pdo->query("PRAGMA table_info({$table})")->fetchAll();
+    $safeTable = preg_replace('/[^A-Za-z0-9_]/', '', $table);
+    if (isMySqlDriver($pdo)) {
+        $stmt = $pdo->prepare("SHOW COLUMNS FROM `{$safeTable}` LIKE ?");
+        $stmt->execute([$column]);
+        return (bool)$stmt->fetch();
+    }
+    $cols = $pdo->query("PRAGMA table_info({$safeTable})")->fetchAll();
     foreach ($cols as $c) {
         if (($c['name'] ?? '') === $column) return true;
     }
@@ -334,8 +581,9 @@ function migrateExtendedSegments(PDO $pdo): void
         return;
     }
 
+    $ignoreSql = isMySqlDriver($pdo) ? 'INSERT IGNORE INTO' : 'INSERT OR IGNORE INTO';
     $ins = $pdo->prepare("
-        INSERT OR IGNORE INTO service_packages
+        {$ignoreSql} service_packages
             (code, name, segment, service_type, bandwidth_mbps, ratio, sla_percent, mrc_price, otc_price, ip_public_count, contract_months, features)
         VALUES (?,?,?,?,?,?,?,?,?,?,?,?)
     ");
@@ -357,6 +605,18 @@ function isDatabaseEmpty(PDO $pdo): bool
 
 function initializeSchema(PDO $pdo): void
 {
+    if (isMySqlDriver($pdo)) {
+        $sqlFile = __DIR__ . '/../database/viruzs_mysql.sql';
+        $raw = file_exists($sqlFile) ? (string)file_get_contents($sqlFile) : '';
+        $statements = array_filter(array_map('trim', preg_split('/;\s*(\r?\n|$)/', $raw)));
+        foreach ($statements as $stmtSql) {
+            if ($stmtSql === '' || str_starts_with($stmtSql, '--')) continue;
+            if (preg_match('/^(CREATE DATABASE|USE)\b/i', $stmtSql)) continue;
+            $pdo->exec($stmtSql);
+        }
+        return;
+    }
+
     $pdo->exec("
         CREATE TABLE IF NOT EXISTS company_settings (
             id INTEGER PRIMARY KEY CHECK (id = 1),

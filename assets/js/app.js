@@ -25,9 +25,11 @@ const LETTER_TYPES = [
 
 const state = {
   user: null,
+  dbInfo: null,
   salesUsers: [],
   usersList: [],
   usersCustomers: [],
+  auditLogs: [],
   view: 'dashboard',
   segmentFilter: 'Semua',
   searchQuery: '',
@@ -432,6 +434,7 @@ async function api(action, body = null) {
 async function reloadData(keepView = true) {
   const data = await api('bootstrap');
   state.user = data.user || state.user;
+  state.dbInfo = data.db_info || state.dbInfo;
   state.salesUsers = data.sales_users || [];
   state.settings = data.settings || {};
   state.defaultSegmentPitches = data.default_segment_pitches || {};
@@ -457,6 +460,8 @@ async function reloadData(keepView = true) {
     const uRes = await api('list_users');
     state.usersList = uRes.users || [];
     state.usersCustomers = uRes.customers || [];
+    state.auditLogs = uRes.audit_logs || [];
+    state.dbInfo = uRes.db_info || state.dbInfo;
     setText('navUsersCount', state.usersList.length);
   }
 
@@ -5416,6 +5421,8 @@ async function loadAndRenderUsersView() {
     const res = await api('list_users');
     state.usersList = res.users || [];
     state.usersCustomers = res.customers || [];
+    state.auditLogs = res.audit_logs || [];
+    state.dbInfo = res.db_info || state.dbInfo;
     const pill = document.getElementById('navUsersCount');
     if (pill) pill.textContent = state.usersList.length;
     const root = document.getElementById('viewContainer');
@@ -5428,6 +5435,18 @@ async function loadAndRenderUsersView() {
 }
 window.loadAndRenderUsersView = loadAndRenderUsersView;
 
+async function syncSqliteToMySqlNowAction() {
+  try {
+    const res = await api('sync_sqlite_to_mysql', {});
+    toast(res.message || 'Sinkronisasi ke MySQL berhasil!');
+    await loadAndRenderUsersView();
+    await reloadData();
+  } catch (err) {
+    toast(err.message, 'error');
+  }
+}
+window.syncSqliteToMySqlNowAction = syncSqliteToMySqlNowAction;
+
 function renderUsersView(root) {
   if (!state.usersList.length) {
     root.innerHTML = '<div class="card"><div class="card-body">Memuat daftar pengguna...</div></div>';
@@ -5439,6 +5458,9 @@ function renderUsersView(root) {
 
 function renderUsersViewHtml(root) {
   const users = state.usersList || [];
+  const logs = state.auditLogs || [];
+  const db = state.dbInfo || { configured_driver: 'mysql', active_driver: 'sqlite', host: '127.0.0.1', port: 3306, dbname: 'viruzs_corporate', fallback_used: false };
+  const isMysqlActive = db.active_driver === 'mysql';
   const roleNames = {
     admin: 'Admin / Manager',
     sales: 'Sales',
@@ -5453,18 +5475,33 @@ function renderUsersViewHtml(root) {
     <div class="finder-hero">
       <div class="finder-hero-left">
         <div>
-          <h2 class="finder-hero-title">Manajemen Akun &amp; Hak Akses Multi-Role</h2>
-          <p class="finder-hero-sub">Kelola akun Admin, Sales (data terisolasi per sales), Tim NOC, Finance &amp; Billing, serta Portal Pelanggan.</p>
+          <h2 class="finder-hero-title">Manajemen Akun, Database MySQL &amp; Audit Log</h2>
+          <p class="finder-hero-sub">Kelola akun Multi-Role, status koneksi database MySQL, serta catatan aktivitas sistem.</p>
         </div>
         <div class="finder-hero-stats">
           <div class="finder-stat-chip"><span>👥 Total Akun</span><strong>${users.length}</strong></div>
           <div class="finder-stat-chip"><span>✅ Akun Aktif</span><strong>${activeCount}</strong></div>
           <div class="finder-stat-chip"><span>💼 Akun Sales</span><strong>${salesCount}</strong></div>
+          <div class="finder-stat-chip"><span>🗄️ Engine DB</span><strong>${isMysqlActive ? 'MySQL' : 'SQLite Fallback'}</strong></div>
         </div>
       </div>
       <div class="finder-hero-actions">
+        <button type="button" class="btn btn-hero-glass" onclick="syncSqliteToMySqlNowAction()" title="Uji koneksi &amp; migrasi data ke MySQL">🗄️ Sync MySQL</button>
         <button type="button" class="btn btn-hero-glass" onclick="loadAndRenderUsersView()">🔄 Refresh</button>
         <button type="button" class="btn btn-hero-white" onclick="openUserModal()">+ Tambah User</button>
+      </div>
+    </div>
+
+    <div class="card" style="margin-bottom:14px;border-left:4px solid ${isMysqlActive ? '#059669' : '#d97706'};">
+      <div class="card-body" style="padding:12px 16px;display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:10px;">
+        <div style="font-size:12.5px;color:#334155;line-height:1.5;">
+          <strong>Status Mesin Database:</strong>
+          ${isMysqlActive
+            ? `<span class="badge stage-aktif">MySQL Aktif</span> <code>${esc(db.dbname)} @ ${esc(db.host)}:${esc(db.port)}</code> (InnoDB utf8mb4)`
+            : `<span class="badge stage-survei">SQLite Cadangan Aktif</span> Target MySQL <code>${esc(db.dbname)} @ ${esc(db.host)}:${esc(db.port)}</code> belum aktif. Hidupkan <strong>MySQL</strong> di XAMPP Control Panel lalu klik <strong>Sync MySQL</strong>.`}
+          ${!isMysqlActive && db.fallback_reason ? `<div style="font-size:11px;color:#b45309;margin-top:2px;">Info koneksi: ${esc(db.fallback_reason)}</div>` : ''}
+        </div>
+        <button type="button" class="btn btn-outline btn-sm" onclick="syncSqliteToMySqlNowAction()">🔄 Uji / Migrasi ke MySQL</button>
       </div>
     </div>
 
@@ -5480,7 +5517,10 @@ function renderUsersViewHtml(root) {
       </div>
     </div>
 
-    <div class="card">
+    <div class="card" style="margin-bottom:16px;">
+      <div class="card-header">
+        <h4 style="margin:0;">Daftar Akun Pengguna (${users.length})</h4>
+      </div>
       <div class="table-wrap">
         <table class="data-table">
           <thead>
@@ -5519,6 +5559,39 @@ function renderUsersViewHtml(root) {
                 </tr>
               `;
             }).join('')}
+          </tbody>
+        </table>
+      </div>
+    </div>
+
+    <div class="card">
+      <div class="card-header">
+        <h4 style="margin:0;">Audit Trail Aktivitas Sistem (${logs.length} Terbaru)</h4>
+        <span style="font-size:12px;color:var(--text-muted);">Mencatat login, perubahan prospek, aktivasi, paket &amp; manajemen user</span>
+      </div>
+      <div class="table-wrap" style="max-height:320px;overflow-y:auto;">
+        <table class="data-table">
+          <thead>
+            <tr>
+              <th>Waktu</th>
+              <th>User</th>
+              <th>Role</th>
+              <th>Aksi</th>
+              <th>Detail</th>
+              <th>IP</th>
+            </tr>
+          </thead>
+          <tbody>
+            ${logs.length ? logs.map((lg) => `
+              <tr>
+                <td class="nowrap" style="font-size:11.5px;color:var(--text-muted);">${esc(lg.created_at || '-')}</td>
+                <td><strong><code>${esc(lg.username || '-')}</code></strong></td>
+                <td><span class="role-pill role-${esc(lg.user_role || 'sales')}">${esc(lg.user_role || '-')}</span></td>
+                <td><code>${esc(lg.action)}</code></td>
+                <td style="font-size:12.5px;">${esc(lg.detail || '-')}</td>
+                <td class="nowrap" style="font-size:11.5px;color:var(--text-muted);">${esc(lg.ip_address || '-')}</td>
+              </tr>
+            `).join('') : '<tr><td colspan="6" style="text-align:center;color:var(--text-muted);padding:18px;">Belum ada catatan aktivitas sistem.</td></tr>'}
           </tbody>
         </table>
       </div>

@@ -129,3 +129,26 @@ function canIssueLetterType(string $role, string $letterType): bool
         default => false,
     };
 }
+
+function recordAuditLog(PDO $pdo, ?array $user, string $action, string $targetType = '', ?int $targetId = null, string $detail = ''): void
+{
+    try {
+        $ip = (string)($_SERVER['REMOTE_ADDR'] ?? '');
+        $pdo->prepare("
+            INSERT INTO audit_logs (user_id, username, user_role, action, target_type, target_id, detail, ip_address, created_at)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+        ")->execute([
+            $user ? (int)$user['id'] : null,
+            $user ? (string)$user['username'] : 'system',
+            $user ? (string)$user['role'] : '',
+            $action,
+            $targetType,
+            $targetId,
+            $detail,
+            $ip,
+            date('Y-m-d H:i:s'),
+        ]);
+    } catch (Throwable $e) {
+        // Non-fatal: logging must not block operational workflow
+    }
+}

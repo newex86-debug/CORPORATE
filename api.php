@@ -47,6 +47,19 @@ try {
             handleDeleteUser($pdo, $u, readJsonInput());
             break;
 
+        case 'audit_logs':
+            $u = requireAuth($pdo);
+            requireRole($u, ['admin'], 'Hanya Admin / Manager yang dapat melihat Audit Trail sistem.');
+            handleAuditLogs($pdo);
+            break;
+
+        case 'sync_sqlite_to_mysql':
+            if ($method !== 'POST') jsonResponse(['error' => 'Method not allowed'], 405);
+            $u = requireAuth($pdo);
+            requireRole($u, ['admin'], 'Hanya Admin / Manager yang dapat menjalankan sinkronisasi database.');
+            handleSyncSqliteToMySql($pdo, $u);
+            break;
+
         case 'bootstrap':
             $u = requireAuth($pdo);
             handleBootstrap($pdo, $u);
@@ -273,7 +286,9 @@ function handleLogin(PDO $pdo, array $in): void
     }
     session_regenerate_id(true);
     $_SESSION['user_id'] = (int)$row['id'];
-    jsonResponse(['ok' => true, 'user' => formatPublicUser($row)]);
+    $pubUser = formatPublicUser($row);
+    recordAuditLog($pdo, $pubUser, 'login', 'user', (int)$row['id'], "Login berhasil sebagai {$pubUser['role_label']}");
+    jsonResponse(['ok' => true, 'user' => $pubUser]);
 }
 
 function handleLogout(): void
@@ -296,6 +311,7 @@ function handleMe(PDO $pdo): void
         'authenticated' => (bool)$user,
         'user' => $user,
         'brand' => $s,
+        'db_info' => ($user && $user['role'] === 'admin') ? getDbInfo() : null,
     ]);
 }
 
@@ -316,7 +332,27 @@ function handleListUsers(PDO $pdo): void
             ELSE 6 END, u.id ASC
     ")->fetchAll();
     $customers = $pdo->query("SELECT id, lead_code, company_name, city FROM customers ORDER BY company_name ASC")->fetchAll();
-    jsonResponse(['ok' => true, 'users' => $users, 'customers' => $customers]);
+    $logs = $pdo->query("SELECT * FROM audit_logs ORDER BY id DESC LIMIT 100")->fetchAll();
+    jsonResponse([
+        'ok' => true,
+        'users' => $users,
+        'customers' => $customers,
+        'audit_logs' => $logs,
+        'db_info' => getDbInfo(),
+    ]);
+}
+
+function handleAuditLogs(PDO $pdo): void
+{
+    $logs = $pdo->query("SELECT * FROM audit_logs ORDER BY id DESC LIMIT 150")->fetchAll();
+    jsonResponse(['ok' => true, 'logs' => $logs, 'db_info' => getDbInfo()]);
+}
+
+function handleSyncSqliteToMySql(PDO $pdo, array $user): void
+{
+    $res = syncSqliteToMySqlNow();
+    recordAuditLog($pdo, $user, 'sync_mysql', 'database', null, $res['message'] ?? 'Migrasi SQLite ke MySQL');
+    jsonResponse($res);
 }
 
 function handleSaveUser(PDO $pdo, array $in): void
@@ -383,11 +419,12 @@ function handleSaveUser(PDO $pdo, array $in): void
             ")->execute([$username, password_hash($password, PASSWORD_DEFAULT), $fullName, $role, $customerId, $isActive, $now, $now]);
         }
     } catch (PDOException $e) {
-        if (str_contains($e->getMessage(), 'UNIQUE')) {
+        if (isDuplicateKeyException($e)) {
             jsonResponse(['error' => "Username '{$username}' sudah digunakan."], 422);
         }
         throw $e;
     }
+    recordAuditLog($pdo, getCurrentUser($pdo), 'save_user', 'user', $id, ($id ? 'Update' : 'Tambah') . " user {$username} ({$role})");
     jsonResponse(['ok' => true]);
 }
 
@@ -409,6 +446,7 @@ function handleDeleteUser(PDO $pdo, array $currentUser, array $in): void
         }
     }
     $pdo->prepare("DELETE FROM users WHERE id = ?")->execute([$id]);
+    recordAuditLog($pdo, $currentUser, 'delete_user', 'user', $id, "Hapus user ID {$id} ({$targetRole})");
     jsonResponse(['ok' => true]);
 }
 
@@ -542,6 +580,7 @@ function handleBootstrap(PDO $pdo, array $user): void
     jsonResponse([
         'ok' => true,
         'user' => $user,
+        'db_info' => $role === 'admin' ? getDbInfo() : null,
         'sales_users' => $salesUsers,
         'settings' => $settings,
         'packages' => $packages,
@@ -704,6 +743,7 @@ function handleSaveCustomer(PDO $pdo, array $user, array $in): void
                 $assignedUserId, $oldName,
             ]);
         }
+        recordAuditLog($pdo, $user, 'save_customer', 'customer', $id, "Update profil {$companyName} ({$stage})");
         jsonResponse(['ok' => true, 'id' => $id, 'message' => 'Data pelanggan berhasil diperbarui.']);
     } else {
         $leadCode = generateLeadCode($pdo);
@@ -746,6 +786,7 @@ function handleSaveCustomer(PDO $pdo, array $user, array $in): void
             ->execute([$assignedUserId, $companyName]);
         $pdo->prepare("INSERT INTO activities (customer_id, activity_type, title, description, outcome, created_by) VALUES (?,?,?,?,?,?)")
             ->execute([$newId, 'Catatan', 'Prospek Baru Terdaftar (' . $leadCode . ')', 'Prospek segmen ' . $segment . ' ditambahkan ke pipeline.', 'Tahap ' . $stage, $assignedSalesName]);
+        recordAuditLog($pdo, $user, 'save_customer', 'customer', $newId, "Tambah prospek baru {$companyName} ({$leadCode})");
         jsonResponse(['ok' => true, 'id' => $newId, 'lead_code' => $leadCode, 'message' => 'Prospek baru berhasil ditambahkan.']);
     }
 }
@@ -759,6 +800,7 @@ function handleDeleteCustomer(PDO $pdo, array $user, array $in): void
     if ($name) {
         $pdo->prepare("UPDATE prospect_directory SET is_imported = 0 WHERE name = ?")->execute([$name]);
     }
+    recordAuditLog($pdo, $user, 'delete_customer', 'customer', $id, "Hapus pelanggan {$name}");
     jsonResponse(['ok' => true]);
 }
 
@@ -1300,6 +1342,7 @@ function handleMoveStage(PDO $pdo, array $user, array $in): void
         $letterInfo = issueAutoLetterForCustomer($pdo, $id);
     }
 
+    recordAuditLog($pdo, $user, 'move_stage', 'customer', $id, ($row['company_name'] ?? '') . " -> {$stage}");
     jsonResponse(['ok' => true, 'customer_cid' => $cid, 'letter' => $letterInfo]);
 }
 
@@ -1430,6 +1473,7 @@ function handleSaveActivation(PDO $pdo, array $user, array $in): void
     $pdo->prepare("INSERT INTO activities (customer_id, activity_type, title, description, outcome, created_by) VALUES (?,?,?,?,?,?)")
         ->execute([$id, 'Aktivasi', $title, $desc, $markActive ? 'Aktif & RFS' : 'Provisioning', 'Tim NOC']);
 
+    recordAuditLog($pdo, $user, 'save_activation', 'customer', $id, $title . " ({$row['company_name']})");
     jsonResponse(['ok' => true, 'customer_cid' => $cid, 'stage' => $newStage]);
 }
 
@@ -1867,7 +1911,7 @@ function handleSavePackage(PDO $pdo, array $in): void
             ]);
         }
     } catch (PDOException $e) {
-        if (str_contains($e->getMessage(), 'UNIQUE')) {
+        if (isDuplicateKeyException($e)) {
             $code .= '-' . random_int(10, 99);
             if (!$id) {
                 $pdo->prepare("
@@ -1885,6 +1929,7 @@ function handleSavePackage(PDO $pdo, array $in): void
             throw $e;
         }
     }
+    recordAuditLog($pdo, getCurrentUser($pdo), 'save_package', 'package', $id, ($id ? 'Update' : 'Tambah') . " paket {$name}");
     jsonResponse(['ok' => true]);
 }
 
@@ -1932,7 +1977,7 @@ function handleSaveCoverage(PDO $pdo, array $in): void
             ]);
         }
     } catch (PDOException $e) {
-        if (str_contains($e->getMessage(), 'UNIQUE')) {
+        if (isDuplicateKeyException($e)) {
             jsonResponse(['error' => "Kode ODP/Area '$code' sudah terdaftar."], 422);
         }
         throw $e;
