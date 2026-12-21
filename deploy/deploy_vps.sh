@@ -18,8 +18,9 @@ systemctl is-active --quiet nginx || systemctl start nginx
 
 echo "=== [2/6] Clone / Update Source Code dari GitHub ke ${APP_DIR} ==="
 if [ -d "${APP_DIR}/.git" ]; then
-  git -C "${APP_DIR}" fetch origin
-  git -C "${APP_DIR}" reset --hard origin/main
+  git config --global --add safe.directory "${APP_DIR}" >/dev/null 2>&1 || true
+  git -c safe.directory="${APP_DIR}" -C "${APP_DIR}" fetch origin
+  git -c safe.directory="${APP_DIR}" -C "${APP_DIR}" reset --hard origin/main
 else
   rm -rf "${APP_DIR}"
   git clone --branch main "${REPO_URL}" "${APP_DIR}"
