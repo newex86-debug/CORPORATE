@@ -2068,7 +2068,15 @@ function handleDeletePackage(PDO $pdo, array $in): void
 {
     $id = (int)($in['id'] ?? 0);
     if ($id <= 0) jsonResponse(['error' => 'ID paket tidak valid'], 422);
+    $st = $pdo->prepare("SELECT name FROM service_packages WHERE id = ?");
+    $st->execute([$id]);
+    $pkgName = (string)($st->fetchColumn() ?: '');
+    if ($pkgName === '') {
+        jsonResponse(['error' => 'Paket internet tidak ditemukan.'], 404);
+    }
+    $pdo->prepare("UPDATE customers SET package_id = NULL WHERE package_id = ?")->execute([$id]);
     $pdo->prepare("DELETE FROM service_packages WHERE id = ?")->execute([$id]);
+    recordAuditLog($pdo, getCurrentUser($pdo), 'delete_package', 'package', $id, "Hapus paket {$pkgName}");
     jsonResponse(['ok' => true]);
 }
 

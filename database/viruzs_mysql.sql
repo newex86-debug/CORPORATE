@@ -36,6 +36,7 @@ CREATE TABLE IF NOT EXISTS `company_settings` (
   `sidebar_logo_align` VARCHAR(16) NOT NULL DEFAULT 'left',
   `sidebar_logo_offset_x` INT NOT NULL DEFAULT 0,
   `sidebar_logo_offset_y` INT NOT NULL DEFAULT 0,
+  `extended_segments_migrated` TINYINT(1) NOT NULL DEFAULT 1,
   `updated_at` DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 

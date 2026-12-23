@@ -705,26 +705,53 @@ function migrateExtendedSegments(PDO $pdo): void
 {
     $pdo->exec("UPDATE customers SET customer_cid = REPLACE(customer_cid, 'NFN-', 'VGC-') WHERE customer_cid LIKE 'NFN-%'");
 
-    $hasReseller = (int)$pdo->query("SELECT COUNT(*) FROM service_packages WHERE segment = 'Mitra Reseller'")->fetchColumn();
-    $hasPop = (int)$pdo->query("SELECT COUNT(*) FROM service_packages WHERE segment = 'POP'")->fetchColumn();
-    if ($hasReseller > 0 && $hasPop > 0) {
+    if (!tableHasColumn($pdo, 'company_settings', 'extended_segments_migrated')) {
+        $colDef = isMySqlDriver($pdo) ? "TINYINT(1) NOT NULL DEFAULT 0" : "INTEGER NOT NULL DEFAULT 0";
+        $pdo->exec("ALTER TABLE company_settings ADD COLUMN extended_segments_migrated {$colDef}");
+    }
+
+    $done = (int)$pdo->query("SELECT extended_segments_migrated FROM company_settings WHERE id = 1")->fetchColumn();
+    if ($done === 1) {
         return;
     }
 
-    $ignoreSql = isMySqlDriver($pdo) ? 'INSERT IGNORE INTO' : 'INSERT OR IGNORE INTO';
-    $ins = $pdo->prepare("
-        {$ignoreSql} service_packages
-            (code, name, segment, service_type, bandwidth_mbps, ratio, sla_percent, mrc_price, otc_price, ip_public_count, contract_months, features)
-        VALUES (?,?,?,?,?,?,?,?,?,?,?,?)
-    ");
-    if ($hasReseller === 0) {
-        $ins->execute(['RSL-500', 'Mitra Reseller Wholesale 500 Mbps', 'Mitra Reseller', 'Wholesale Dedicated 1:1', 500, '1:1', 99.85, 8500000, 3500000, 4, 12, 'Bandwidth Wholesale 1:1 Simetris, VLAN / QinQ Siap, Subnet IP Public /29, Support NOC 24/7']);
-        $ins->execute(['RSL-1G', 'Mitra Reseller Metro-E 1 Gbps', 'Mitra Reseller', 'Wholesale Metro-E 1:1', 1000, '1:1', 99.9, 14500000, 5000000, 8, 24, 'Kapasitas 1 Gbps Full Duplex, BGP Peering / ASN, IP Public /28, Prioritas NOC & Dual Backbone']);
+    $hasReseller = (int)$pdo->query("SELECT COUNT(*) FROM service_packages WHERE segment = 'Mitra Reseller'")->fetchColumn();
+    $hasPop = (int)$pdo->query("SELECT COUNT(*) FROM service_packages WHERE segment = 'POP'")->fetchColumn();
+    if ($hasReseller === 0 || $hasPop === 0) {
+        $ignoreSql = isMySqlDriver($pdo) ? 'INSERT IGNORE INTO' : 'INSERT OR IGNORE INTO';
+        $hasSimpleCols = tableHasColumn($pdo, 'service_packages', 'upload_mbps') && tableHasColumn($pdo, 'service_packages', 'cost_price');
+        if ($hasSimpleCols) {
+            $ins = $pdo->prepare("
+                {$ignoreSql} service_packages
+                    (code, name, segment, service_type, bandwidth_mbps, upload_mbps, download_mbps, ratio, sla_percent, cost_price, mrc_price, otc_price, ip_public_count, contract_months, features)
+                VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
+            ");
+            if ($hasReseller === 0) {
+                $ins->execute(['RSL-500', 'Mitra Reseller Wholesale 500 Mbps', 'Mitra Reseller', 'Wholesale Dedicated 1:1', 500, 500, 500, '1:1', 99.85, 5530000, 8500000, 3500000, 4, 12, 'Bandwidth Wholesale 1:1 Simetris, VLAN / QinQ Siap, Subnet IP Public /29, Support NOC 24/7']);
+                $ins->execute(['RSL-1G', 'Mitra Reseller Metro-E 1 Gbps', 'Mitra Reseller', 'Wholesale Metro-E 1:1', 1000, 1000, 1000, '1:1', 99.9, 9430000, 14500000, 5000000, 8, 24, 'Kapasitas 1 Gbps Full Duplex, BGP Peering / ASN, IP Public /28, Prioritas NOC & Dual Backbone']);
+            }
+            if ($hasPop === 0) {
+                $ins->execute(['POP-2G', 'POP Interconnect & OLT Uplink 2 Gbps', 'POP', 'Backbone Metro-E 1:1', 2000, 2000, 2000, '1:1', 99.95, 15600000, 24000000, 7500000, 16, 24, 'Trunk SFP+ 10G Port, BGP Full Table / IX+IIX Mix, Dual-Ring Protection, SLA 99.95%']);
+                $ins->execute(['POP-10G', 'POP Core Capacity 10 Gbps', 'POP', 'Core Backbone 10G', 10000, 10000, 10000, '1:1', 99.98, 42250000, 65000000, 15000000, 32, 36, 'Port 10GBASE-LR Redundan, Peering OpenIXP & IIX, IP Public /27, Monitoring MRTG & NOC Dedicated']);
+            }
+        } else {
+            $ins = $pdo->prepare("
+                {$ignoreSql} service_packages
+                    (code, name, segment, service_type, bandwidth_mbps, ratio, sla_percent, mrc_price, otc_price, ip_public_count, contract_months, features)
+                VALUES (?,?,?,?,?,?,?,?,?,?,?,?)
+            ");
+            if ($hasReseller === 0) {
+                $ins->execute(['RSL-500', 'Mitra Reseller Wholesale 500 Mbps', 'Mitra Reseller', 'Wholesale Dedicated 1:1', 500, '1:1', 99.85, 8500000, 3500000, 4, 12, 'Bandwidth Wholesale 1:1 Simetris, VLAN / QinQ Siap, Subnet IP Public /29, Support NOC 24/7']);
+                $ins->execute(['RSL-1G', 'Mitra Reseller Metro-E 1 Gbps', 'Mitra Reseller', 'Wholesale Metro-E 1:1', 1000, '1:1', 99.9, 14500000, 5000000, 8, 24, 'Kapasitas 1 Gbps Full Duplex, BGP Peering / ASN, IP Public /28, Prioritas NOC & Dual Backbone']);
+            }
+            if ($hasPop === 0) {
+                $ins->execute(['POP-2G', 'POP Interconnect & OLT Uplink 2 Gbps', 'POP', 'Backbone Metro-E 1:1', 2000, '1:1', 99.95, 24000000, 7500000, 16, 24, 'Trunk SFP+ 10G Port, BGP Full Table / IX+IIX Mix, Dual-Ring Protection, SLA 99.95%']);
+                $ins->execute(['POP-10G', 'POP Core Capacity 10 Gbps', 'POP', 'Core Backbone 10G', 10000, '1:1', 99.98, 65000000, 15000000, 32, 36, 'Port 10GBASE-LR Redundan, Peering OpenIXP & IIX, IP Public /27, Monitoring MRTG & NOC Dedicated']);
+            }
+        }
     }
-    if ($hasPop === 0) {
-        $ins->execute(['POP-2G', 'POP Interconnect & OLT Uplink 2 Gbps', 'POP', 'Backbone Metro-E 1:1', 2000, '1:1', 99.95, 24000000, 7500000, 16, 24, 'Trunk SFP+ 10G Port, BGP Full Table / IX+IIX Mix, Dual-Ring Protection, SLA 99.95%']);
-        $ins->execute(['POP-10G', 'POP Core Capacity 10 Gbps', 'POP', 'Core Backbone 10G', 10000, '1:1', 99.98, 65000000, 15000000, 32, 36, 'Port 10GBASE-LR Redundan, Peering OpenIXP & IIX, IP Public /27, Monitoring MRTG & NOC Dedicated']);
-    }
+
+    $pdo->exec("UPDATE company_settings SET extended_segments_migrated = 1 WHERE id = 1");
 }
 
 function isDatabaseEmpty(PDO $pdo): bool
