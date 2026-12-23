@@ -317,6 +317,54 @@ try {
             handleRenderFinancialReportHtml($pdo, readJsonInput());
             break;
 
+        case 'provision_portal_account':
+            if ($method !== 'POST') jsonResponse(['error' => 'Method not allowed'], 405);
+            $u = requireAuth($pdo);
+            requireRole($u, ['admin', 'sales'], 'Hanya Admin atau Sales pemilik pelanggan yang dapat mengatur akun Portal Pelanggan.');
+            handleProvisionPortalAccount($pdo, $u, readJsonInput());
+            break;
+
+        case 'portal_submit_payment_confirmation':
+            if ($method !== 'POST') jsonResponse(['error' => 'Method not allowed'], 405);
+            $u = requireAuth($pdo);
+            requireRole($u, ['pelanggan'], 'Endpoint ini khusus untuk akun Portal Pelanggan.');
+            handlePortalSubmitPaymentConfirmation($pdo, $u, readJsonInput());
+            break;
+
+        case 'review_payment_confirmation':
+            if ($method !== 'POST') jsonResponse(['error' => 'Method not allowed'], 405);
+            $u = requireAuth($pdo);
+            requireRole($u, ['admin', 'finance'], 'Hanya Admin atau Finance yang dapat memverifikasi pembayaran pelanggan.');
+            handleReviewPaymentConfirmation($pdo, $u, readJsonInput());
+            break;
+
+        case 'portal_create_ticket':
+            if ($method !== 'POST') jsonResponse(['error' => 'Method not allowed'], 405);
+            $u = requireAuth($pdo);
+            requireRole($u, ['pelanggan'], 'Endpoint ini khusus untuk pengajuan tiket dari Portal Pelanggan.');
+            handlePortalCreateTicket($pdo, $u, readJsonInput());
+            break;
+
+        case 'reply_customer_ticket':
+            if ($method !== 'POST') jsonResponse(['error' => 'Method not allowed'], 405);
+            $u = requireAuth($pdo);
+            requireRole($u, ['admin', 'sales', 'noc', 'finance'], 'Hanya tim internal yang dapat membalas tiket pelanggan.');
+            handleReplyCustomerTicket($pdo, $u, readJsonInput());
+            break;
+
+        case 'portal_submit_po':
+            if ($method !== 'POST') jsonResponse(['error' => 'Method not allowed'], 405);
+            $u = requireAuth($pdo);
+            requireRole($u, ['pelanggan'], 'Endpoint ini khusus untuk konfirmasi PO dari Portal Pelanggan.');
+            handlePortalSubmitPo($pdo, $u, readJsonInput());
+            break;
+
+        case 'change_own_password':
+            if ($method !== 'POST') jsonResponse(['error' => 'Method not allowed'], 405);
+            $u = requireAuth($pdo);
+            handleChangeOwnPassword($pdo, $u, readJsonInput());
+            break;
+
         default:
             jsonResponse(['error' => 'Unknown action'], 400);
     }
@@ -432,6 +480,13 @@ function handleSaveUser(PDO $pdo, array $in): void
     }
     if ($role === 'pelanggan' && !$customerId) {
         jsonResponse(['error' => 'Akun Portal Pelanggan wajib ditautkan ke salah satu Pelanggan.'], 422);
+    }
+    if ($role === 'pelanggan' && $customerId) {
+        $chkCust = $pdo->prepare("SELECT COUNT(*) FROM customers WHERE id = ?");
+        $chkCust->execute([$customerId]);
+        if ((int)$chkCust->fetchColumn() === 0) {
+            jsonResponse(['error' => 'Perusahaan pelanggan yang dipilih tidak ditemukan.'], 422);
+        }
     }
 
     $now = date('Y-m-d H:i:s');
@@ -577,12 +632,25 @@ function handleBootstrap(PDO $pdo, array $user): void
         }
         unset($cRow);
     }
+    if ($role === 'pelanggan') {
+        // Strip internal sales/hunting fields from client portal payload
+        unset($settings['custom_letter_presets']);
+        foreach ($customers as &$cRow) {
+            $cRow['notes'] = '';
+            $cRow['lead_source'] = '';
+            $cRow['discount_percent'] = 0;
+        }
+        unset($cRow);
+    }
 
+    $actExtraWhere = $role === 'pelanggan'
+        ? " AND a.activity_type IN ('Penawaran', 'Survei', 'Closing', 'Aktivasi', 'billing', 'payment', 'portal', 'ticket')"
+        : "";
     $stmtAct = $pdo->prepare("
         SELECT a.*, c.company_name, c.segment
         FROM activities a
         JOIN customers c ON c.id = a.customer_id
-        WHERE {$custWhere}
+        WHERE {$custWhere}{$actExtraWhere}
         ORDER BY a.id DESC
         LIMIT 500
     ");
@@ -691,9 +759,67 @@ function handleBootstrap(PDO $pdo, array $user): void
         }
     }
 
+    $portalAccounts = [];
+    if (in_array($role, ['admin', 'sales'], true)) {
+        $stmtPA = $pdo->prepare("
+            SELECT u.id, u.username, u.full_name, u.customer_id, u.is_active, u.updated_at
+            FROM users u
+            JOIN customers c ON c.id = u.customer_id
+            WHERE u.role = 'pelanggan' AND {$custWhere}
+            ORDER BY u.id ASC
+        ");
+        $stmtPA->execute($custParams);
+        $portalAccounts = $stmtPA->fetchAll();
+    }
+
+    $customerTickets = [];
+    $stmtTkt = $pdo->prepare("
+        SELECT ct.*, c.company_name, c.segment, c.customer_cid, c.pic_name, c.pic_phone, c.assigned_sales
+        FROM customer_tickets ct
+        JOIN customers c ON c.id = ct.customer_id
+        WHERE {$custWhere}
+        ORDER BY CASE ct.status WHEN 'open' THEN 1 WHEN 'in_progress' THEN 2 WHEN 'resolved' THEN 3 ELSE 4 END, ct.id DESC
+        LIMIT 300
+    ");
+    $stmtTkt->execute($custParams);
+    $customerTickets = $stmtTkt->fetchAll();
+
+    $paymentConfirmations = [];
+    if (in_array($role, ['admin', 'finance', 'pelanggan'], true)) {
+        if ($role === 'pelanggan') {
+            $cid = (int)($user['customer_id'] ?? 0);
+            if ($cid > 0) {
+                $stPc = $pdo->prepare("
+                    SELECT pc.*, bi.invoice_number, bi.total_amount, bi.paid_amount, bi.status AS invoice_status,
+                           c.company_name, c.segment, c.customer_cid
+                    FROM portal_payment_confirmations pc
+                    JOIN billing_invoices bi ON bi.id = pc.invoice_id
+                    JOIN customers c ON c.id = pc.customer_id
+                    WHERE pc.customer_id = ?
+                    ORDER BY pc.id DESC
+                    LIMIT 200
+                ");
+                $stPc->execute([$cid]);
+                $paymentConfirmations = $stPc->fetchAll();
+            }
+        } else {
+            $paymentConfirmations = $pdo->query("
+                SELECT pc.*, bi.invoice_number, bi.total_amount, bi.paid_amount, bi.status AS invoice_status,
+                       c.company_name, c.segment, c.customer_cid
+                FROM portal_payment_confirmations pc
+                JOIN billing_invoices bi ON bi.id = pc.invoice_id
+                JOIN customers c ON c.id = pc.customer_id
+                ORDER BY CASE pc.status WHEN 'pending' THEN 1 WHEN 'approved' THEN 2 ELSE 3 END, pc.id DESC
+                LIMIT 300
+            ")->fetchAll();
+        }
+    }
+
     $defaultSegmentPitches = [];
-    foreach (['Sekolah', 'Hotel', 'Perusahaan Swasta', 'Mitra Reseller', 'POP'] as $segName) {
-        $defaultSegmentPitches[$segName] = getSegmentPitchLines($segName);
+    if ($role !== 'pelanggan') {
+        foreach (['Sekolah', 'Hotel', 'Perusahaan Swasta', 'Mitra Reseller', 'POP'] as $segName) {
+            $defaultSegmentPitches[$segName] = getSegmentPitchLines($segName);
+        }
     }
 
     jsonResponse([
@@ -711,6 +837,9 @@ function handleBootstrap(PDO $pdo, array $user): void
         'billing_invoices' => $billingInvoices,
         'billing_payments' => $billingPayments,
         'billing_customers' => $billingCustomers,
+        'portal_accounts' => $portalAccounts,
+        'customer_tickets' => $customerTickets,
+        'payment_confirmations' => $paymentConfirmations,
         'default_segment_pitches' => $defaultSegmentPitches,
     ]);
 }
@@ -2845,4 +2974,371 @@ function handleRenderFinancialReportHtml(PDO $pdo, array $in): void
         'recipient_company' => (string)($settings['company_name'] ?? 'VIRUZS'),
         'html' => $built['html'],
     ]);
+}
+
+function handleProvisionPortalAccount(PDO $pdo, array $user, array $in): void
+{
+    $customerId = (int)($in['customer_id'] ?? 0);
+    $customer = assertCustomerAccess($pdo, $user, $customerId);
+
+    $username = strtolower(trim((string)($in['username'] ?? '')));
+    $fullName = trim((string)($in['full_name'] ?? '')) ?: ('Portal ' . $customer['company_name']);
+    $password = (string)($in['password'] ?? '');
+    $isActive = array_key_exists('is_active', $in) ? (!empty($in['is_active']) ? 1 : 0) : 1;
+
+    if (!preg_match('/^[a-z0-9._-]{3,32}$/', $username)) {
+        jsonResponse(['error' => 'Username portal hanya boleh berisi huruf kecil, angka, titik, underscore, atau strip (3–32 karakter).'], 422);
+    }
+
+    $stEx = $pdo->prepare("SELECT * FROM users WHERE customer_id = ? AND role = 'pelanggan' ORDER BY id ASC LIMIT 1");
+    $stEx->execute([$customerId]);
+    $existing = $stEx->fetch();
+    $now = date('Y-m-d H:i:s');
+
+    try {
+        if ($existing) {
+            $uid = (int)$existing['id'];
+            if (trim($password) !== '') {
+                if (strlen(trim($password)) < 4) {
+                    jsonResponse(['error' => 'Password baru minimal 4 karakter.'], 422);
+                }
+                $pdo->prepare("
+                    UPDATE users SET username = ?, full_name = ?, password_hash = ?, is_active = ?, updated_at = ?
+                    WHERE id = ? AND role = 'pelanggan' AND customer_id = ?
+                ")->execute([$username, $fullName, password_hash($password, PASSWORD_DEFAULT), $isActive, $now, $uid, $customerId]);
+            } else {
+                $pdo->prepare("
+                    UPDATE users SET username = ?, full_name = ?, is_active = ?, updated_at = ?
+                    WHERE id = ? AND role = 'pelanggan' AND customer_id = ?
+                ")->execute([$username, $fullName, $isActive, $now, $uid, $customerId]);
+            }
+            recordAuditLog($pdo, $user, 'provision_portal_account', 'user', $uid, "Update akun portal {$username} untuk {$customer['company_name']} (aktif={$isActive})");
+            jsonResponse([
+                'ok' => true,
+                'user_id' => $uid,
+                'username' => $username,
+                'full_name' => $fullName,
+                'is_active' => $isActive,
+                'message' => 'Akun Portal Pelanggan berhasil diperbarui.',
+            ]);
+        }
+
+        if (strlen(trim($password)) < 4) {
+            jsonResponse(['error' => 'Password awal wajib diisi (minimal 4 karakter).'], 422);
+        }
+        $pdo->prepare("
+            INSERT INTO users (username, password_hash, full_name, role, customer_id, is_active, created_at, updated_at)
+            VALUES (?, ?, ?, 'pelanggan', ?, ?, ?, ?)
+        ")->execute([$username, password_hash($password, PASSWORD_DEFAULT), $fullName, $customerId, $isActive, $now, $now]);
+        $newUid = (int)$pdo->lastInsertId();
+
+        $pdo->prepare("INSERT INTO activities (customer_id, activity_type, title, description, outcome, created_by) VALUES (?,?,?,?,?,?)")
+            ->execute([$customerId, 'portal', "Aktivasi Akun Portal ({$username})", "Akun Portal Pelanggan resmi dibuat untuk {$customer['company_name']}.", 'Aktif', $user['full_name']]);
+        recordAuditLog($pdo, $user, 'provision_portal_account', 'user', $newUid, "Buat akun portal {$username} untuk {$customer['company_name']}");
+
+        jsonResponse([
+            'ok' => true,
+            'user_id' => $newUid,
+            'username' => $username,
+            'full_name' => $fullName,
+            'is_active' => $isActive,
+            'message' => 'Akun Portal Pelanggan berhasil dibuat & aktif.',
+        ]);
+    } catch (PDOException $e) {
+        if (isDuplicateKeyException($e)) {
+            jsonResponse(['error' => "Username '{$username}' sudah digunakan akun lain. Gunakan username yang berbeda."], 422);
+        }
+        throw $e;
+    }
+}
+
+function handlePortalSubmitPaymentConfirmation(PDO $pdo, array $user, array $in): void
+{
+    $cid = (int)($user['customer_id'] ?? 0);
+    if ($cid <= 0) {
+        jsonResponse(['error' => 'Akun Anda belum tertaut ke perusahaan pelanggan.'], 403);
+    }
+    $invoiceId = (int)($in['invoice_id'] ?? 0);
+    $amount = round(max(0.0, (float)($in['amount'] ?? 0)), 2);
+    $transferDate = trim((string)($in['transfer_date'] ?? date('Y-m-d')));
+    $bankFrom = trim((string)($in['bank_from'] ?? ''));
+    $method = trim((string)($in['method'] ?? 'Transfer Bank'));
+    $refNo = trim((string)($in['reference_no'] ?? ''));
+    $notes = trim((string)($in['notes'] ?? ''));
+    $proofData = trim((string)($in['proof_data'] ?? ''));
+
+    if ($invoiceId <= 0 || $amount <= 0 || $bankFrom === '') {
+        jsonResponse(['error' => 'Invoice, Bank Pengirim, dan Nominal Pembayaran (> 0) wajib diisi.'], 422);
+    }
+    if ($proofData !== '') {
+        if (!preg_match('#^data:(image/(png|jpeg|jpg|webp)|application/pdf);base64,#i', $proofData)) {
+            jsonResponse(['error' => 'Format bukti transfer harus gambar (PNG/JPG/WEBP) atau PDF.'], 422);
+        }
+        if (strlen($proofData) > 2 * 1024 * 1024) {
+            jsonResponse(['error' => 'Ukuran file bukti transfer maksimal 1.5 MB.'], 422);
+        }
+    }
+
+    $stInv = $pdo->prepare("SELECT * FROM billing_invoices WHERE id = ?");
+    $stInv->execute([$invoiceId]);
+    $inv = $stInv->fetch();
+    if (!$inv || (int)$inv['customer_id'] !== $cid) {
+        jsonResponse(['error' => 'Invoice tidak ditemukan untuk akun perusahaan Anda.'], 403);
+    }
+    if (in_array((string)$inv['status'], ['paid', 'void'], true)) {
+        jsonResponse(['error' => 'Invoice ini sudah lunas atau dibatalkan sehingga tidak memerlukan konfirmasi pembayaran.'], 422);
+    }
+
+    $stDup = $pdo->prepare("SELECT COUNT(*) FROM portal_payment_confirmations WHERE invoice_id = ? AND status = 'pending'");
+    $stDup->execute([$invoiceId]);
+    if ((int)$stDup->fetchColumn() > 0) {
+        jsonResponse(['error' => 'Sudah ada konfirmasi pembayaran untuk invoice ini yang sedang menunggu verifikasi Finance.'], 422);
+    }
+
+    $ym = date('Ym');
+    $seq = (int)$pdo->query("SELECT COUNT(*) FROM portal_payment_confirmations")->fetchColumn() + 1;
+    do {
+        $confNo = sprintf('CNF-%s-%03d', $ym, $seq);
+        $chk = $pdo->prepare("SELECT COUNT(*) FROM portal_payment_confirmations WHERE confirmation_no = ?");
+        $chk->execute([$confNo]);
+        if ((int)$chk->fetchColumn() === 0) break;
+        $seq++;
+    } while (true);
+
+    $now = date('Y-m-d H:i:s');
+    $pdo->prepare("
+        INSERT INTO portal_payment_confirmations (
+            invoice_id, customer_id, confirmation_no, transfer_date, amount,
+            bank_from, method, reference_no, proof_data, notes, status, submitted_by, created_at
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'pending', ?, ?)
+    ")->execute([$invoiceId, $cid, $confNo, $transferDate, $amount, $bankFrom, $method, $refNo, $proofData, $notes, $user['full_name'], $now]);
+    $newId = (int)$pdo->lastInsertId();
+
+    $pdo->prepare("INSERT INTO activities (customer_id, activity_type, title, description, outcome, created_by) VALUES (?, 'payment', ?, ?, 'Menunggu Verifikasi', ?)")
+        ->execute([$cid, "Konfirmasi Bayar {$inv['invoice_number']} ({$confNo})", "Pelanggan mengirim konfirmasi {$method} dari {$bankFrom} sebesar " . formatRupiah($amount), $user['full_name']]);
+    recordAuditLog($pdo, $user, 'portal_payment_confirm', 'portal_payment_confirmation', $newId, "Pelanggan kirim konfirmasi {$confNo} u/ {$inv['invoice_number']} Rp " . number_format($amount, 0, ',', '.'));
+
+    jsonResponse(['ok' => true, 'id' => $newId, 'confirmation_no' => $confNo]);
+}
+
+function handleReviewPaymentConfirmation(PDO $pdo, array $user, array $in): void
+{
+    $id = (int)($in['id'] ?? 0);
+    $decision = trim((string)($in['decision'] ?? ''));
+    $reviewNotes = trim((string)($in['review_notes'] ?? ''));
+    if ($id <= 0 || !in_array($decision, ['approve', 'reject'], true)) {
+        jsonResponse(['error' => 'Keputusan verifikasi tidak valid.'], 422);
+    }
+
+    $st = $pdo->prepare("
+        SELECT pc.*, bi.invoice_number, bi.status AS invoice_status, c.company_name
+        FROM portal_payment_confirmations pc
+        JOIN billing_invoices bi ON bi.id = pc.invoice_id
+        JOIN customers c ON c.id = pc.customer_id
+        WHERE pc.id = ?
+    ");
+    $st->execute([$id]);
+    $conf = $st->fetch();
+    if (!$conf) jsonResponse(['error' => 'Data konfirmasi tidak ditemukan.'], 404);
+    if (($conf['status'] ?? '') !== 'pending') {
+        jsonResponse(['error' => 'Konfirmasi pembayaran ini sudah diproses sebelumnya.'], 422);
+    }
+
+    $now = date('Y-m-d H:i:s');
+    if ($decision === 'reject') {
+        if ($reviewNotes === '') {
+            jsonResponse(['error' => 'Alasan penolakan wajib diisi agar pelanggan mengetahui tindak lanjutnya.'], 422);
+        }
+        $pdo->prepare("
+            UPDATE portal_payment_confirmations SET
+                status = 'rejected', review_notes = ?, reviewed_by = ?, reviewed_at = ?
+            WHERE id = ?
+        ")->execute([$reviewNotes, $user['full_name'], $now, $id]);
+
+        $pdo->prepare("INSERT INTO activities (customer_id, activity_type, title, description, outcome, created_by) VALUES (?, 'payment', ?, ?, 'Ditolak Finance', ?)")
+            ->execute([(int)$conf['customer_id'], "Konfirmasi {$conf['confirmation_no']} Ditolak", "Alasan: {$reviewNotes}", $user['full_name']]);
+        recordAuditLog($pdo, $user, 'reject_payment_confirm', 'portal_payment_confirmation', $id, "Tolak konfirmasi {$conf['confirmation_no']}: {$reviewNotes}");
+        jsonResponse(['ok' => true, 'status' => 'rejected']);
+    }
+
+    if (($conf['invoice_status'] ?? '') === 'void') {
+        jsonResponse(['error' => 'Invoice berstatus VOID tidak dapat disetujui.'], 422);
+    }
+
+    $ym = date('Ym', strtotime((string)$conf['transfer_date'] ?: date('Y-m-d')) ?: time());
+    $seq = (int)$pdo->query("SELECT COUNT(*) FROM billing_payments")->fetchColumn() + 1;
+    do {
+        $payNo = sprintf('PAY-%s-%03d', $ym, $seq);
+        $chk = $pdo->prepare("SELECT COUNT(*) FROM billing_payments WHERE payment_number = ?");
+        $chk->execute([$payNo]);
+        if ((int)$chk->fetchColumn() === 0) break;
+        $seq++;
+    } while (true);
+
+    $noteFinal = trim(($conf['bank_from'] ? "Dari {$conf['bank_from']}. " : '') . ($reviewNotes ?: $conf['notes']));
+    $pdo->prepare("
+        INSERT INTO billing_payments (invoice_id, customer_id, payment_number, payment_date, amount, method, reference_no, notes, recorded_by, created_at)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+    ")->execute([
+        (int)$conf['invoice_id'],
+        (int)$conf['customer_id'],
+        $payNo,
+        (string)$conf['transfer_date'],
+        (float)$conf['amount'],
+        (string)$conf['method'],
+        (string)$conf['reference_no'],
+        $noteFinal,
+        $user['full_name'],
+        $now,
+    ]);
+
+    recalculateInvoicePaymentState($pdo, (int)$conf['invoice_id']);
+
+    $pdo->prepare("
+        UPDATE portal_payment_confirmations SET
+            status = 'approved', review_notes = ?, reviewed_by = ?, reviewed_at = ?
+        WHERE id = ?
+    ")->execute([$reviewNotes ?: "Terverifikasi & tercatat ({$payNo})", $user['full_name'], $now, $id]);
+
+    $pdo->prepare("INSERT INTO activities (customer_id, activity_type, title, description, outcome, created_by) VALUES (?, 'payment', ?, ?, 'Lunas / Terverifikasi', ?)")
+        ->execute([(int)$conf['customer_id'], "Pembayaran Disetujui ({$payNo})", "Konfirmasi {$conf['confirmation_no']} untuk {$conf['invoice_number']} sebesar " . formatRupiah((float)$conf['amount']) . " telah diverifikasi.", $user['full_name']]);
+    recordAuditLog($pdo, $user, 'approve_payment_confirm', 'portal_payment_confirmation', $id, "Setujui konfirmasi {$conf['confirmation_no']} -> {$payNo}");
+
+    jsonResponse(['ok' => true, 'status' => 'approved', 'payment_number' => $payNo]);
+}
+
+function handlePortalCreateTicket(PDO $pdo, array $user, array $in): void
+{
+    $cid = (int)($user['customer_id'] ?? 0);
+    if ($cid <= 0) {
+        jsonResponse(['error' => 'Akun Anda belum tertaut ke perusahaan pelanggan.'], 403);
+    }
+    $category = trim((string)($in['category'] ?? 'Gangguan Jaringan / NOC'));
+    $priority = trim((string)($in['priority'] ?? 'normal'));
+    $subject = trim((string)($in['subject'] ?? ''));
+    $description = trim((string)($in['description'] ?? ''));
+
+    if ($subject === '' || $description === '') {
+        jsonResponse(['error' => 'Subjek dan deskripsi laporan/permintaan wajib diisi.'], 422);
+    }
+    if (!in_array($priority, ['normal', 'tinggi', 'kritis'], true)) {
+        $priority = 'normal';
+    }
+    $assignedTeam = match ($category) {
+        'Tagihan & Faktur' => 'Finance',
+        'Upgrade Bandwidth', 'Administrasi & Kontrak' => 'Sales',
+        default => 'NOC',
+    };
+
+    $ym = date('Ym');
+    $seq = (int)$pdo->query("SELECT COUNT(*) FROM customer_tickets")->fetchColumn() + 1;
+    do {
+        $tktNo = sprintf('TKT-%s-%03d', $ym, $seq);
+        $chk = $pdo->prepare("SELECT COUNT(*) FROM customer_tickets WHERE ticket_number = ?");
+        $chk->execute([$tktNo]);
+        if ((int)$chk->fetchColumn() === 0) break;
+        $seq++;
+    } while (true);
+
+    $now = date('Y-m-d H:i:s');
+    $pdo->prepare("
+        INSERT INTO customer_tickets (
+            customer_id, ticket_number, category, priority, subject, description,
+            status, assigned_team, created_by, created_at, updated_at
+        ) VALUES (?, ?, ?, ?, ?, ?, 'open', ?, ?, ?, ?)
+    ")->execute([$cid, $tktNo, $category, $priority, $subject, $description, $assignedTeam, $user['full_name'], $now, $now]);
+    $newId = (int)$pdo->lastInsertId();
+
+    $pdo->prepare("INSERT INTO activities (customer_id, activity_type, title, description, outcome, created_by) VALUES (?, 'ticket', ?, ?, 'Tiket Terbuka', ?)")
+        ->execute([$cid, "Tiket {$tktNo} ({$category})", $subject, $user['full_name']]);
+    recordAuditLog($pdo, $user, 'portal_create_ticket', 'customer_ticket', $newId, "Pelanggan buat tiket {$tktNo} [{$category}]: {$subject}");
+
+    jsonResponse(['ok' => true, 'id' => $newId, 'ticket_number' => $tktNo]);
+}
+
+function handleReplyCustomerTicket(PDO $pdo, array $user, array $in): void
+{
+    $id = (int)($in['id'] ?? 0);
+    $status = trim((string)($in['status'] ?? 'in_progress'));
+    $reply = trim((string)($in['staff_reply'] ?? ''));
+    if ($id <= 0 || !in_array($status, ['open', 'in_progress', 'resolved', 'closed'], true)) {
+        jsonResponse(['error' => 'Parameter status tiket tidak valid.'], 422);
+    }
+
+    $st = $pdo->prepare("SELECT * FROM customer_tickets WHERE id = ?");
+    $st->execute([$id]);
+    $tkt = $st->fetch();
+    if (!$tkt) jsonResponse(['error' => 'Tiket tidak ditemukan.'], 404);
+    assertCustomerAccess($pdo, $user, (int)$tkt['customer_id']);
+
+    $now = date('Y-m-d H:i:s');
+    $resolvedAt = in_array($status, ['resolved', 'closed'], true) ? ($tkt['resolved_at'] ?: $now) : '';
+    $pdo->prepare("
+        UPDATE customer_tickets SET
+            status = ?, staff_reply = ?, replied_by = ?, resolved_at = ?, updated_at = ?
+        WHERE id = ?
+    ")->execute([$status, $reply !== '' ? $reply : $tkt['staff_reply'], $user['full_name'], $resolvedAt, $now, $id]);
+
+    $pdo->prepare("INSERT INTO activities (customer_id, activity_type, title, description, outcome, created_by) VALUES (?, 'ticket', ?, ?, ?, ?)")
+        ->execute([(int)$tkt['customer_id'], "Update Tiket {$tkt['ticket_number']}", $reply ?: "Status diperbarui ke {$status}", strtoupper($status), $user['full_name']]);
+    recordAuditLog($pdo, $user, 'reply_customer_ticket', 'customer_ticket', $id, "Balas/Update tiket {$tkt['ticket_number']} -> {$status}");
+
+    jsonResponse(['ok' => true]);
+}
+
+function handlePortalSubmitPo(PDO $pdo, array $user, array $in): void
+{
+    $cid = (int)($user['customer_id'] ?? 0);
+    if ($cid <= 0) {
+        jsonResponse(['error' => 'Akun Anda belum tertaut ke perusahaan pelanggan.'], 403);
+    }
+    $poNo = trim((string)($in['po_number'] ?? ''));
+    $notes = trim((string)($in['notes'] ?? ''));
+    if ($poNo === '') {
+        jsonResponse(['error' => 'Nomor PO / Surat Persetujuan wajib diisi.'], 422);
+    }
+    $st = $pdo->prepare("SELECT * FROM customers WHERE id = ?");
+    $st->execute([$cid]);
+    $cust = $st->fetch();
+    if (!$cust) jsonResponse(['error' => 'Data perusahaan tidak ditemukan.'], 404);
+    if (($cust['stage'] ?? '') === 'batal') {
+        jsonResponse(['error' => 'Layanan berstatus dibatalkan; hubungi Account Manager kami.'], 422);
+    }
+
+    $now = date('Y-m-d H:i:s');
+    $today = date('Y-m-d');
+    $curStage = (string)($cust['stage'] ?? 'prospek');
+    $newStage = in_array($curStage, ['prospek', 'kualifikasi', 'survei', 'penawaran'], true) ? 'closing' : $curStage;
+    $closingDate = $cust['closing_date'] ?: $today;
+
+    $pdo->prepare("UPDATE customers SET po_number = ?, stage = ?, closing_date = ?, updated_at = ? WHERE id = ?")
+        ->execute([$poNo, $newStage, $closingDate, $now, $cid]);
+
+    $desc = "Pelanggan menginput PO/Persetujuan resmi: {$poNo}" . ($notes !== '' ? " — {$notes}" : '');
+    $pdo->prepare("INSERT INTO activities (customer_id, activity_type, title, description, outcome, created_by) VALUES (?, 'Closing', ?, ?, 'PO Diterima', ?)")
+        ->execute([$cid, "Konfirmasi PO Klien ({$poNo})", $desc, $user['full_name']]);
+    recordAuditLog($pdo, $user, 'portal_submit_po', 'customer', $cid, "Pelanggan input PO {$poNo} ({$cust['company_name']})");
+
+    jsonResponse(['ok' => true, 'po_number' => $poNo, 'stage' => $newStage]);
+}
+
+function handleChangeOwnPassword(PDO $pdo, array $user, array $in): void
+{
+    $oldPw = (string)($in['old_password'] ?? '');
+    $newPw = (string)($in['new_password'] ?? '');
+    if ($oldPw === '' || strlen(trim($newPw)) < 6) {
+        jsonResponse(['error' => 'Password lama wajib diisi dan password baru minimal 6 karakter.'], 422);
+    }
+
+    $st = $pdo->prepare("SELECT id, password_hash FROM users WHERE id = ?");
+    $st->execute([(int)$user['id']]);
+    $row = $st->fetch();
+    if (!$row || !password_verify($oldPw, (string)$row['password_hash'])) {
+        jsonResponse(['error' => 'Password lama tidak cocok.'], 422);
+    }
+
+    $pdo->prepare("UPDATE users SET password_hash = ?, updated_at = ? WHERE id = ?")
+        ->execute([password_hash($newPw, PASSWORD_DEFAULT), date('Y-m-d H:i:s'), (int)$user['id']]);
+    recordAuditLog($pdo, $user, 'change_own_password', 'user', (int)$user['id'], 'Mengubah kata sandi akun sendiri');
+    jsonResponse(['ok' => true, 'message' => 'Password berhasil diperbarui!']);
 }

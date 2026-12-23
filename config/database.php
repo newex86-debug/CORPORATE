@@ -132,9 +132,11 @@ function getDb(): PDO
         } else {
             seedInitialData($pdo);
         }
+        migrateSidebarBrandingSupport($pdo);
         migrateRbacSupport($pdo);
         migrateAuditLogSupport($pdo);
         migrateBillingSupport($pdo);
+        migrateCustomerPortalSupport($pdo);
     } else {
         migrateBrandToViruzs($pdo);
         migrateCoordinatesSupport($pdo);
@@ -147,6 +149,7 @@ function getDb(): PDO
         migrateRbacSupport($pdo);
         migrateAuditLogSupport($pdo);
         migrateBillingSupport($pdo);
+        migrateCustomerPortalSupport($pdo);
     }
 
     return $pdo;
@@ -178,6 +181,8 @@ function copySqliteDataToMySql(PDO $mysqlPdo, string $sqlitePath): bool
         'audit_logs',
         'billing_invoices',
         'billing_payments',
+        'customer_tickets',
+        'portal_payment_confirmations',
     ];
 
     $mysqlPdo->exec('SET FOREIGN_KEY_CHECKS = 0');
@@ -233,6 +238,7 @@ function syncSqliteToMySqlNow(): array
         migrateRbacSupport($mysqlPdo);
         migrateAuditLogSupport($mysqlPdo);
         migrateBillingSupport($mysqlPdo);
+        migrateCustomerPortalSupport($mysqlPdo);
         return ['ok' => true, 'migrated_from_sqlite' => false, 'message' => 'MySQL aktif & skema siap.'];
     }
     $copied = copySqliteDataToMySql($mysqlPdo, $sqlitePath);
@@ -242,6 +248,7 @@ function syncSqliteToMySqlNow(): array
     migrateRbacSupport($mysqlPdo);
     migrateAuditLogSupport($mysqlPdo);
     migrateBillingSupport($mysqlPdo);
+    migrateCustomerPortalSupport($mysqlPdo);
     return [
         'ok' => true,
         'migrated_from_sqlite' => $copied,
@@ -435,6 +442,104 @@ function migrateBillingSupport(PDO $pdo): void
                 reference_no TEXT NOT NULL DEFAULT '',
                 notes TEXT NOT NULL DEFAULT '',
                 recorded_by TEXT NOT NULL DEFAULT 'Finance',
+                created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+                FOREIGN KEY (invoice_id) REFERENCES billing_invoices(id) ON DELETE CASCADE,
+                FOREIGN KEY (customer_id) REFERENCES customers(id) ON DELETE CASCADE
+            );
+        ");
+    }
+}
+
+function migrateCustomerPortalSupport(PDO $pdo): void
+{
+    if (isMySqlDriver($pdo)) {
+        $pdo->exec("
+            CREATE TABLE IF NOT EXISTS customer_tickets (
+                id INT UNSIGNED NOT NULL AUTO_INCREMENT PRIMARY KEY,
+                customer_id INT UNSIGNED NOT NULL,
+                ticket_number VARCHAR(64) NOT NULL UNIQUE,
+                category VARCHAR(80) NOT NULL DEFAULT 'Gangguan Jaringan / NOC',
+                priority VARCHAR(32) NOT NULL DEFAULT 'normal',
+                subject VARCHAR(255) NOT NULL,
+                description TEXT NULL,
+                status VARCHAR(32) NOT NULL DEFAULT 'open',
+                assigned_team VARCHAR(64) NOT NULL DEFAULT 'NOC',
+                staff_reply TEXT NULL,
+                replied_by VARCHAR(191) NOT NULL DEFAULT '',
+                created_by VARCHAR(191) NOT NULL DEFAULT 'Portal Pelanggan',
+                resolved_at VARCHAR(32) NOT NULL DEFAULT '',
+                created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+                updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+                INDEX idx_tkt_customer (customer_id),
+                INDEX idx_tkt_status (status),
+                CONSTRAINT fk_tkt_customer FOREIGN KEY (customer_id) REFERENCES customers(id) ON DELETE CASCADE
+            ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+        ");
+        $pdo->exec("
+            CREATE TABLE IF NOT EXISTS portal_payment_confirmations (
+                id INT UNSIGNED NOT NULL AUTO_INCREMENT PRIMARY KEY,
+                invoice_id INT UNSIGNED NOT NULL,
+                customer_id INT UNSIGNED NOT NULL,
+                confirmation_no VARCHAR(64) NOT NULL UNIQUE,
+                transfer_date VARCHAR(32) NOT NULL,
+                amount DOUBLE NOT NULL DEFAULT 0,
+                bank_from VARCHAR(120) NOT NULL DEFAULT '',
+                method VARCHAR(64) NOT NULL DEFAULT 'Transfer Bank',
+                reference_no VARCHAR(120) NOT NULL DEFAULT '',
+                proof_data LONGTEXT NULL,
+                notes VARCHAR(255) NOT NULL DEFAULT '',
+                status VARCHAR(24) NOT NULL DEFAULT 'pending',
+                review_notes VARCHAR(255) NOT NULL DEFAULT '',
+                reviewed_by VARCHAR(191) NOT NULL DEFAULT '',
+                reviewed_at VARCHAR(32) NOT NULL DEFAULT '',
+                submitted_by VARCHAR(191) NOT NULL DEFAULT 'Portal Pelanggan',
+                created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+                INDEX idx_pconf_invoice (invoice_id),
+                INDEX idx_pconf_customer (customer_id),
+                INDEX idx_pconf_status (status),
+                CONSTRAINT fk_pconf_invoice FOREIGN KEY (invoice_id) REFERENCES billing_invoices(id) ON DELETE CASCADE,
+                CONSTRAINT fk_pconf_customer FOREIGN KEY (customer_id) REFERENCES customers(id) ON DELETE CASCADE
+            ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+        ");
+    } else {
+        $pdo->exec("
+            CREATE TABLE IF NOT EXISTS customer_tickets (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                customer_id INTEGER NOT NULL,
+                ticket_number TEXT NOT NULL UNIQUE,
+                category TEXT NOT NULL DEFAULT 'Gangguan Jaringan / NOC',
+                priority TEXT NOT NULL DEFAULT 'normal',
+                subject TEXT NOT NULL,
+                description TEXT NOT NULL DEFAULT '',
+                status TEXT NOT NULL DEFAULT 'open',
+                assigned_team TEXT NOT NULL DEFAULT 'NOC',
+                staff_reply TEXT NOT NULL DEFAULT '',
+                replied_by TEXT NOT NULL DEFAULT '',
+                created_by TEXT NOT NULL DEFAULT 'Portal Pelanggan',
+                resolved_at TEXT NOT NULL DEFAULT '',
+                created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+                updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+                FOREIGN KEY (customer_id) REFERENCES customers(id) ON DELETE CASCADE
+            );
+        ");
+        $pdo->exec("
+            CREATE TABLE IF NOT EXISTS portal_payment_confirmations (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                invoice_id INTEGER NOT NULL,
+                customer_id INTEGER NOT NULL,
+                confirmation_no TEXT NOT NULL UNIQUE,
+                transfer_date TEXT NOT NULL,
+                amount REAL NOT NULL DEFAULT 0,
+                bank_from TEXT NOT NULL DEFAULT '',
+                method TEXT NOT NULL DEFAULT 'Transfer Bank',
+                reference_no TEXT NOT NULL DEFAULT '',
+                proof_data TEXT NULL,
+                notes TEXT NOT NULL DEFAULT '',
+                status TEXT NOT NULL DEFAULT 'pending',
+                review_notes TEXT NOT NULL DEFAULT '',
+                reviewed_by TEXT NOT NULL DEFAULT '',
+                reviewed_at TEXT NOT NULL DEFAULT '',
+                submitted_by TEXT NOT NULL DEFAULT 'Portal Pelanggan',
                 created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
                 FOREIGN KEY (invoice_id) REFERENCES billing_invoices(id) ON DELETE CASCADE,
                 FOREIGN KEY (customer_id) REFERENCES customers(id) ON DELETE CASCADE

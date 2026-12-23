@@ -45,8 +45,18 @@ const state = {
   billingInvoices: [],
   billingPayments: [],
   billingCustomers: [],
+  portalAccounts: [],
+  customerTickets: [],
+  paymentConfirmations: [],
   selectedCustomerId: null,
   detailTab: 'overview',
+  portal: {
+    tab: 'overview',
+  },
+  ticketsFilter: {
+    status: 'all',
+    search: '',
+  },
   billing: {
     tab: 'invoices',
     statusFilter: 'all',
@@ -415,6 +425,11 @@ function applyRoleUiRestrictions() {
   showEl('.search-box', role !== 'pelanggan');
 
   // Sidebar menu visibility by role
+  const isPortal = role === 'pelanggan';
+  setElText('navMainSectionLabel', isPortal ? 'Portal Pelanggan' : 'Menu Utama');
+  showEl('#navDashboardBtn', !isPortal);
+  showEl('#portalNavGroup', isPortal);
+
   const navGroup = document.querySelector('.nav-group');
   showEl(navGroup, ['admin', 'sales', 'noc', 'finance'].includes(role));
   showEl('[data-finder-sub="directory"]', ['admin', 'sales'].includes(role));
@@ -425,7 +440,15 @@ function applyRoleUiRestrictions() {
   showEl('[data-view="packages"]', ['admin', 'sales', 'finance'].includes(role));
   showEl('#navPricelistBtn', ['admin', 'sales', 'finance'].includes(role));
   showEl('#navBillingBtn', ['admin', 'finance'].includes(role));
+  showEl('#navTicketsBtn', ['admin', 'sales', 'noc', 'finance'].includes(role));
   showEl('#navUsersBtn', role === 'admin');
+
+  const footEl = document.getElementById('sidebarFooterNote');
+  if (footEl) {
+    footEl.innerHTML = isPortal
+      ? '<div>Layanan Pelanggan Resmi:</div><div style="color:#fff;font-weight:600;margin-top:2px;">NOC 24/7 &bull; SLA Monitoring &bull; Billing</div>'
+      : '<div>Segmen Target:</div><div style="color:#fff;font-weight:600;margin-top:2px;">Sekolah • Hotel • Perusahaan • Mitra Reseller • POP</div>';
+  }
 }
 
 async function initAuthAndBootstrap() {
@@ -482,6 +505,9 @@ async function reloadData(keepView = true) {
   state.billingInvoices = data.billing_invoices || [];
   state.billingPayments = data.billing_payments || [];
   state.billingCustomers = data.billing_customers || [];
+  state.portalAccounts = data.portal_accounts || [];
+  state.customerTickets = data.customer_tickets || [];
+  state.paymentConfirmations = data.payment_confirmations || [];
 
   const setText = (id, val) => { const el = document.getElementById(id); if (el) el.textContent = val; };
   setText('sidebarBrandName', state.settings.company_name || 'VIRUZS');
@@ -492,7 +518,14 @@ async function reloadData(keepView = true) {
   setText('navPipelineCount', state.customers.filter((c) => !['aktif', 'batal'].includes(c.stage)).length);
   setText('navPackageCount', state.packages.length);
   setText('navPricelistCount', state.letters.filter((l) => l.letter_type === 'pricelist').length);
-  setText('navBillingUnpaidCount', state.billingInvoices.filter((inv) => ['unpaid', 'partial', 'overdue'].includes(inv.status)).length);
+  const unpaidInvCount = state.billingInvoices.filter((inv) => ['unpaid', 'partial', 'overdue'].includes(inv.status)).length;
+  const pendingConfCount = state.paymentConfirmations.filter((p) => p.status === 'pending').length;
+  setText('navBillingUnpaidCount', unpaidInvCount + pendingConfCount);
+  const openTicketsCount = state.customerTickets.filter((t) => ['open', 'in_progress'].includes(t.status)).length;
+  setText('navTicketsOpenCount', openTicketsCount);
+  setText('navPortalUnpaidCount', unpaidInvCount);
+  setText('navPortalDocsCount', state.letters.length);
+  setText('navPortalTicketsCount', openTicketsCount);
   updateSidebarSubmenuCounts();
 
   if (userRole() === 'admin' && state.view === 'users') {
@@ -950,12 +983,33 @@ function selectFinderSubmenu(subKey) {
 }
 window.selectFinderSubmenu = selectFinderSubmenu;
 
+function selectPortalTab(tab) {
+  state.portal.tab = ['overview', 'tech', 'billing', 'docs', 'tickets', 'security'].includes(tab) ? tab : 'overview';
+  document.querySelectorAll('[data-portal-tab]').forEach((btn) => {
+    btn.classList.toggle('active', btn.dataset.portalTab === state.portal.tab);
+  });
+  const portalTitles = {
+    overview: 'Portal Pelanggan — Ringkasan Layanan',
+    tech: 'Teknis & Monitoring Jaringan',
+    billing: 'Tagihan & Konfirmasi Pembayaran',
+    docs: 'Arsip Dokumen & Persetujuan PO',
+    tickets: 'Pusat Bantuan & Tiket Layanan',
+    security: 'Keamanan Akun & Kata Sandi',
+  };
+  const h = document.getElementById('pageTitle');
+  if (h) h.textContent = portalTitles[state.portal.tab] || 'Portal Pelanggan';
+  document.querySelector('.app-shell')?.classList.remove('sidebar-mobile-open');
+  renderView();
+  window.scrollTo({ top: 0, behavior: 'instant' });
+}
+window.selectPortalTab = selectPortalTab;
+
 function switchView(viewName) {
   const role = userRole();
-  let allowed = ['dashboard', 'finder', 'packages', 'pricelist'];
+  let allowed = ['dashboard', 'finder', 'packages', 'pricelist', 'tickets'];
   if (role === 'admin') allowed.push('billing', 'users');
-  if (role === 'noc') allowed = ['dashboard', 'finder'];
-  if (role === 'finance') allowed = ['dashboard', 'finder', 'packages', 'pricelist', 'billing'];
+  if (role === 'noc') allowed = ['dashboard', 'finder', 'tickets'];
+  if (role === 'finance') allowed = ['dashboard', 'finder', 'packages', 'pricelist', 'billing', 'tickets'];
   if (role === 'pelanggan') allowed = ['dashboard'];
 
   let target = allowed.includes(viewName) ? viewName : allowed[0];
@@ -969,7 +1023,7 @@ function switchView(viewName) {
   state.pipeline.activeCustomerId = null;
   state.selectedCustomerId = null;
   state.view = target;
-  document.querySelectorAll('.nav-item').forEach((btn) => {
+  document.querySelectorAll('.nav-item[data-view]').forEach((btn) => {
     btn.classList.toggle('active', btn.dataset.view === target);
   });
   let pageTitle = {
@@ -978,6 +1032,7 @@ function switchView(viewName) {
     packages: 'Paket Internet',
     pricelist: 'List Harga Resmi',
     billing: 'Invoice & Keuangan',
+    tickets: 'Tiket Layanan Pelanggan',
     users: 'Manajemen User & Hak Akses',
   }[target] || 'Dashboard';
 
@@ -1139,6 +1194,8 @@ function renderView() {
     renderPricelistPage(root);
   } else if (state.view === 'billing' && ['admin', 'finance'].includes(userRole())) {
     renderBillingView(root);
+  } else if (state.view === 'tickets' && ['admin', 'sales', 'noc', 'finance'].includes(userRole())) {
+    renderTicketsView(root);
   } else if (state.view === 'users' && userRole() === 'admin') {
     renderUsersView(root);
   } else {
@@ -4913,6 +4970,7 @@ function renderPipelineWorkspace(root, c) {
                   <button type="button" class="btn btn-outline btn-sm" onclick="openLetterCustomizerModal(${c.id})">⚙️ Custom</button>
                 </div>
               </div>
+              ${renderCustomerPortalAccountChip(c)}
             ` : ''}
 
             <div style="margin-top:14px;padding-top:12px;border-top:1px solid var(--border);">
@@ -5835,26 +5893,214 @@ async function deleteUserAccount(id) {
 }
 window.deleteUserAccount = deleteUserAccount;
 
+function portalTicketStatusBadge(status) {
+  const map = {
+    open: ['tkt-status-open', 'Terbuka (Open)'],
+    in_progress: ['tkt-status-in_progress', 'Diproses Tim'],
+    resolved: ['tkt-status-resolved', 'Selesai'],
+    closed: ['tkt-status-closed', 'Ditutup'],
+  };
+  const [cls, lbl] = map[status] || map.open;
+  return `<span class="inv-status-badge ${cls}">${lbl}</span>`;
+}
+
+function portalConfirmStatusBadge(status) {
+  const map = {
+    pending: ['pconf-status-pending', '⏳ Menunggu Verifikasi'],
+    approved: ['pconf-status-approved', '✓ Disetujui Finance'],
+    rejected: ['pconf-status-rejected', '✕ Ditolak'],
+  };
+  const [cls, lbl] = map[status] || map.pending;
+  return `<span class="inv-status-badge ${cls}">${lbl}</span>`;
+}
+
+function getCustomerPortalAccountChip(c) {
+  return (state.portalAccounts || []).find((pa) => Number(pa.customer_id) === Number(c.id)) || null;
+}
+
+function renderCustomerPortalAccountChip(c) {
+  const acc = getCustomerPortalAccountChip(c);
+  const statusPill = acc
+    ? (Number(acc.is_active) === 1
+      ? `<span class="badge stage-aktif">Portal Aktif: <code>${esc(acc.username)}</code></span>`
+      : `<span class="badge stage-batal">Portal Nonaktif: <code>${esc(acc.username)}</code></span>`)
+    : '<span class="badge stage-prospek">Belum Punya Akun Portal</span>';
+  return `
+    <div style="margin-top:10px;padding:11px 12px;border-radius:10px;border:1px solid #cbd5e1;background:#f8fafc;display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;">
+      <div>
+        <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;">
+          <strong style="font-size:12.5px;color:#0f172a;">🔐 Akun Portal Pelanggan</strong>
+          ${statusPill}
+        </div>
+        <div style="font-size:11.5px;color:#475569;margin-top:2px;">Berikan akses portal mandiri agar klien memantau progres, invoice, tiket NOC, dan konfirmasi transfer.</div>
+      </div>
+      <button type="button" class="btn btn-outline btn-sm" onclick="openCustomerPortalAccountModal(${c.id})">${acc ? '⚙️ Kelola Akses Portal' : '+ Buat Akun Portal'}</button>
+    </div>
+  `;
+}
+
+let lastProvisionedSecret = '';
+function suggestPortalUsername(companyName) {
+  const slug = String(companyName || 'klien')
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, '.')
+    .replace(/^\.+|\.+$/g, '')
+    .slice(0, 20) || 'pelanggan';
+  return `klien.${slug}`.slice(0, 32);
+}
+
+function generatePortalPassword() {
+  const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZabcdefghjkmnpqrstuvwxyz23456789';
+  let out = 'Vgc@';
+  for (let i = 0; i < 6; i++) {
+    out += chars[Math.floor(Math.random() * chars.length)];
+  }
+  const pwEl = document.getElementById('pp_password');
+  if (pwEl) pwEl.value = out;
+  lastProvisionedSecret = out;
+  updatePortalSharePreview();
+}
+window.generatePortalPassword = generatePortalPassword;
+
+function updatePortalSharePreview() {
+  const box = document.getElementById('pp_share_box');
+  if (!box) return;
+  const cid = Number(document.getElementById('pp_customer_id')?.value || 0);
+  const cust = state.customers.find((x) => Number(x.id) === cid);
+  const uname = document.getElementById('pp_username')?.value.trim() || '';
+  const pw = document.getElementById('pp_password')?.value.trim() || '';
+  if (!cust || !uname) {
+    box.style.display = 'none';
+    return;
+  }
+  const portalUrl = window.location.origin + window.location.pathname;
+  box.style.display = 'block';
+  box.innerHTML = `
+    <strong>Undangan Siap Kirim ke Klien:</strong><br>
+    Link Portal: <code>${esc(portalUrl)}</code><br>
+    Username: <code>${esc(uname)}</code> &bull; Password: <code>${pw ? esc(pw) : '(menggunakan password tersimpan / ketik baru untuk reset)'}</code>
+  `;
+}
+
+function openCustomerPortalAccountModal(customerId) {
+  const cust = state.customers.find((x) => Number(x.id) === Number(customerId));
+  if (!cust) return;
+  const acc = getCustomerPortalAccountChip(cust);
+  lastProvisionedSecret = '';
+  document.getElementById('pp_customer_id').value = cust.id;
+  document.getElementById('ppModalTitle').textContent = acc ? `Kelola Portal: ${cust.company_name}` : `Buat Akun Portal: ${cust.company_name}`;
+  document.getElementById('ppModalSub').textContent = `PIC: ${cust.pic_name} (${cust.pic_phone || '-'}) • CID: ${cust.customer_cid || 'Proses Aktivasi'}`;
+  document.getElementById('pp_username').value = acc ? acc.username : suggestPortalUsername(cust.company_name);
+  document.getElementById('pp_full_name').value = acc ? acc.full_name : `Portal Resmi ${cust.company_name}`;
+  document.getElementById('pp_is_active').checked = acc ? Number(acc.is_active) === 1 : true;
+  document.getElementById('pp_password').value = '';
+  document.getElementById('pp_password').required = !acc;
+  document.getElementById('pp_password_lbl').textContent = acc ? 'Reset Password (Opsional)' : 'Password Awal Portal *';
+  document.getElementById('pp_status_banner').innerHTML = acc
+    ? `Akun portal sudah terhubung sebagai <strong><code>${esc(acc.username)}</code></strong> (Status: <strong>${Number(acc.is_active) === 1 ? 'Aktif' : 'Nonaktif'}</strong>). Kosongkan kolom password jika tidak ingin mengganti password saat ini.`
+    : `Perusahaan <strong>${esc(cust.company_name)}</strong> belum memiliki akun portal. Klik <strong>🎲 Acak</strong> untuk membuat password otomatis lalu simpan.`;
+  if (!acc) generatePortalPassword();
+  updatePortalSharePreview();
+  openModal('portalProvisionModal');
+}
+window.openCustomerPortalAccountModal = openCustomerPortalAccountModal;
+
+async function submitPortalProvisionForm(e) {
+  e.preventDefault();
+  const pw = document.getElementById('pp_password').value.trim();
+  try {
+    const res = await api('provision_portal_account', {
+      customer_id: Number(document.getElementById('pp_customer_id').value),
+      username: document.getElementById('pp_username').value.trim(),
+      full_name: document.getElementById('pp_full_name').value.trim(),
+      password: pw,
+      is_active: document.getElementById('pp_is_active').checked ? 1 : 0,
+    });
+    if (pw) lastProvisionedSecret = pw;
+    toast(res.message || 'Akun portal berhasil disimpan!', 'success');
+    await reloadData();
+    updatePortalSharePreview();
+  } catch (err) {
+    toast(err.message, 'error');
+  }
+}
+window.submitPortalProvisionForm = submitPortalProvisionForm;
+
+function buildPortalInviteMessage() {
+  const cid = Number(document.getElementById('pp_customer_id')?.value || 0);
+  const cust = state.customers.find((x) => Number(x.id) === cid);
+  const uname = document.getElementById('pp_username')?.value.trim() || '';
+  const pw = document.getElementById('pp_password')?.value.trim() || lastProvisionedSecret || '[Sesuai Password Sebelumnya]';
+  const portalUrl = window.location.origin + window.location.pathname;
+  const brand = state.settings?.legal_name || state.settings?.company_name || 'PT VIRUZS GLOBAL CONNECTION';
+  return [
+    `Yth. Bapak/Ibu ${cust?.pic_name || cust?.company_name || 'Pelanggan'},`,
+    `Berikut kami sampaikan akses resmi *Portal Pelanggan ${brand}* untuk perusahaan *${cust?.company_name || ''}*:`,
+    `- Alamat Portal: ${portalUrl}`,
+    `- Username: *${uname}*`,
+    `- Password: *${pw}*`,
+    cust?.customer_cid ? `- Customer ID (CID): *${cust.customer_cid}*` : '',
+    '',
+    'Melalui portal ini Bapak/Ibu dapat memantau progres survei & aktivasi fiber optik, mengunduh surat/kontrak & invoice PDF resmi, melakukan konfirmasi pembayaran, serta menghubungi tim NOC 24/7.',
+    'Demi keamanan, mohon segera mengganti password melalui menu Keamanan Akun setelah login.',
+  ].filter(Boolean).join('\n');
+}
+
+function copyPortalInviteText() {
+  const msg = buildPortalInviteMessage();
+  navigator.clipboard?.writeText(msg);
+  toast('Pesan akses Portal Pelanggan disalin ke clipboard.', 'success');
+}
+window.copyPortalInviteText = copyPortalInviteText;
+
+function sendPortalInviteWa() {
+  const cid = Number(document.getElementById('pp_customer_id')?.value || 0);
+  const cust = state.customers.find((x) => Number(x.id) === cid);
+  const msg = buildPortalInviteMessage();
+  const raw = String(cust?.pic_phone || '').replace(/[^0-9]/g, '');
+  const phone = raw.startsWith('0') ? '62' + raw.slice(1) : raw;
+  if (!phone) {
+    copyPortalInviteText();
+    return;
+  }
+  window.open(`https://wa.me/${phone}?text=${encodeURIComponent(msg)}`, '_blank', 'noopener');
+}
+window.sendPortalInviteWa = sendPortalInviteWa;
+
 function renderCustomerPortalView(root) {
   const c = state.customers[0];
   if (!c) {
     root.innerHTML = `
-      <div class="card" style="padding:36px 24px;text-align:center;">
-        <div style="font-size:32px;margin-bottom:8px;">🏢</div>
-        <h3 style="margin:0 0 6px;">Portal Pelanggan Belum Terhubung</h3>
-        <p style="margin:0;color:var(--text-muted);font-size:13px;">Hubungi Admin atau Account Manager kami untuk menautkan akun ini ke profil layanan perusahaan Anda.</p>
+      <div class="card" style="padding:36px 24px;text-align:center;max-width:620px;margin:24px auto;">
+        <div style="font-size:34px;margin-bottom:8px;">🏢</div>
+        <h3 style="margin:0 0 6px;">Akun Portal Pelanggan Belum Tertaut</h3>
+        <p style="margin:0;color:var(--text-muted);font-size:13px;">Hubungi Account Manager atau Admin ${esc(state.settings.company_name || 'VIRUZS')} untuk menautkan akun ini ke profil layanan perusahaan Anda.</p>
       </div>
     `;
     return;
   }
+
+  const tab = state.portal?.tab || 'overview';
+  document.querySelectorAll('[data-portal-tab]').forEach((btn) => {
+    btn.classList.toggle('active', btn.dataset.portalTab === tab);
+  });
+
+  const isCancelled = c.stage === 'batal';
   const normStage = normalizeSimpleStage(c.stage);
-  const curIdx = STAGES.findIndex((s) => s.key === normStage);
+  const curIdx = isCancelled ? -1 : STAGES.findIndex((s) => s.key === normStage);
   const mrcNet = getCustomerNetMrc(c);
   const mrcWithPpn = mrcNet * 1.11;
   const myLetters = state.letters.filter((l) => Number(l.customer_id) === Number(c.id));
+  const myInvoices = (state.billingInvoices || []).filter((inv) => inv.status !== 'void');
+  const myConfirmations = state.paymentConfirmations || [];
+  const myTickets = state.customerTickets || [];
+  const openTickets = myTickets.filter((t) => ['open', 'in_progress'].includes(t.status));
+  const unpaidInvoices = myInvoices.filter((inv) => ['unpaid', 'partial', 'overdue'].includes(inv.status));
+  const totalUnpaidAmount = unpaidInvoices.reduce((acc, inv) => acc + Math.max(0, Number(inv.total_amount || 0) - Number(inv.paid_amount || 0)), 0);
+  const totalPaidAmount = myInvoices.reduce((acc, inv) => acc + Number(inv.paid_amount || 0), 0);
 
-  root.innerHTML = `
-    <div class="finder-hero">
+  const heroHtml = `
+    <div class="finder-hero" style="margin-bottom:14px;">
       <div class="finder-hero-left">
         <div>
           <div style="display:flex;gap:6px;flex-wrap:wrap;margin-bottom:6px;">
@@ -5863,125 +6109,639 @@ function renderCustomerPortalView(root) {
             ${stageBadge(c.stage)}
             ${c.customer_cid ? `<span class="badge stage-aktif">CID: ${esc(c.customer_cid)}</span>` : ''}
           </div>
-          <h2 class="finder-hero-title">Portal Layanan: ${esc(c.company_name)}</h2>
-          <p class="finder-hero-sub">Pantau progres pemasangan internet Fiber Optik, parameter teknis, dan unduh surat resmi perusahaan Anda.</p>
+          <h2 class="finder-hero-title">Portal Layanan Resmi: ${esc(c.company_name)}</h2>
+          <p class="finder-hero-sub">${esc(state.settings.legal_name || 'PT VIRUZS GLOBAL CONNECTION')} &bull; Pemantauan Aktivasi, Parameter Teknis, Tagihan &amp; Dukungan NOC 24/7.</p>
         </div>
         <div class="finder-hero-stats">
           <div class="finder-stat-chip"><span>⚡ Paket</span><strong>${esc(c.package_name || `${c.bandwidth_need_mbps} Mbps`)}</strong></div>
-          <div class="finder-stat-chip"><span>💰 Tagihan + PPN</span><strong>${rp(mrcWithPpn)}/bln</strong></div>
-          <div class="finder-stat-chip"><span>📄 Dokumen Resmi</span><strong>${myLetters.length} Surat</strong></div>
+          <div class="finder-stat-chip"><span>💳 Tagihan Terbuka</span><strong>${rp(totalUnpaidAmount)} (${unpaidInvoices.length})</strong></div>
+          <div class="finder-stat-chip"><span>📄 Dokumen</span><strong>${myLetters.length} Surat</strong></div>
+          <div class="finder-stat-chip"><span>🛠️ Tiket Aktif</span><strong>${openTickets.length}</strong></div>
         </div>
       </div>
     </div>
 
-    <div class="ws-stepper-card">
-      <div class="ws-stepper-head">
-        <div>
-          <strong style="font-size:13.5px;color:#0f172a;">Progres Pemasangan &amp; Aktivasi Layanan</strong>
-          <div style="font-size:12px;color:var(--text-muted);">Tahapan layanan Anda bersama ${esc(state.settings.legal_name || 'PT VIRUZS GLOBAL CONNECTION')}.</div>
-        </div>
-      </div>
-      <div class="ws-stepper">
-        ${STAGES.map((st, idx) => {
-          const isDone = curIdx !== -1 && idx < curIdx;
-          const isCurrent = idx === curIdx;
-          const cls = isDone ? 'done' : (isCurrent ? 'current' : '');
-          const cleanTitle = st.label.replace(/^\d+\.\s*/, '');
-          return `
-            <div class="ws-step ${cls}" style="cursor:default;">
-              <span class="ws-step-num">${isDone ? '✓' : (idx + 1)}</span>
-              <div>
-                <div class="ws-step-title">${esc(cleanTitle)}</div>
-                <div class="ws-step-sub">${esc(st.desc)}</div>
-              </div>
-            </div>
-          `;
-        }).join('')}
-      </div>
+    <div class="ws-tabs" style="margin-bottom:14px;">
+      <button type="button" class="ws-tab-btn ${tab === 'overview' ? 'active' : ''}" onclick="selectPortalTab('overview')">🏠 Ringkasan</button>
+      <button type="button" class="ws-tab-btn ${tab === 'tech' ? 'active' : ''}" onclick="selectPortalTab('tech')">📡 Teknis &amp; Link</button>
+      <button type="button" class="ws-tab-btn ${tab === 'billing' ? 'active' : ''}" onclick="selectPortalTab('billing')">🧾 Tagihan (${myInvoices.length})</button>
+      <button type="button" class="ws-tab-btn ${tab === 'docs' ? 'active' : ''}" onclick="selectPortalTab('docs')">📄 Dokumen &amp; PO (${myLetters.length})</button>
+      <button type="button" class="ws-tab-btn ${tab === 'tickets' ? 'active' : ''}" onclick="selectPortalTab('tickets')">🛠️ Tiket (${openTickets.length})</button>
+      <button type="button" class="ws-tab-btn ${tab === 'security' ? 'active' : ''}" onclick="selectPortalTab('security')">🔐 Keamanan</button>
     </div>
+  `;
 
-    <div class="grid-2" style="margin-bottom:16px;">
-      <div class="card">
-        <div class="card-body">
-          <h4 style="margin-top:0;">Informasi Layanan &amp; Penanggung Jawab</h4>
-          <div style="font-size:13px;display:flex;flex-direction:column;gap:7px;">
-            <div><strong>Perusahaan / Instansi:</strong> ${esc(c.company_name)}</div>
-            <div><strong>PIC Lokasi:</strong> ${esc(c.pic_name)} (${esc(c.pic_title || '-')})</div>
-            <div><strong>Alamat Instalasi:</strong> ${esc(c.address)}, ${esc(c.city)}</div>
-            <div><strong>Account Manager:</strong> ${esc(c.assigned_sales || '-')}</div>
-            <div><strong>Paket &amp; Bandwidth:</strong> ${esc(c.package_name || 'Custom')} (${c.bandwidth_need_mbps} Mbps)</div>
-            <div><strong>Biaya Bulanan (+ PPN 11%):</strong> <strong style="color:var(--primary);">${rp(mrcWithPpn)} / bulan</strong></div>
-          </div>
-        </div>
-      </div>
-      <div class="card">
-        <div class="card-body">
-          <h4 style="margin-top:0;">Status Survei &amp; Parameter Teknis</h4>
-          <div style="font-size:13px;display:flex;flex-direction:column;gap:7px;">
-            <div><strong>Status Survei:</strong> ${esc(c.survey_status || 'Belum')} ${c.survey_date ? `(${esc(c.survey_date)})` : ''}</div>
+  let bodyHtml = '';
+
+  if (tab === 'tech') {
+    const bwTarget = Math.max(1, Number(c.bandwidth_need_mbps || 100));
+    const downVal = Number(c.speedtest_down_mbps || 0);
+    const upVal = Number(c.speedtest_up_mbps || 0);
+    const downRatio = downVal > 0 ? Math.min(100, Math.round((downVal / bwTarget) * 100)) : 0;
+    const upRatio = upVal > 0 ? Math.min(100, Math.round((upVal / bwTarget) * 100)) : 0;
+    const custCoord = (c.latitude && c.longitude) ? `${Number(c.latitude).toFixed(6)}, ${Number(c.longitude).toFixed(6)}` : '';
+
+    bodyHtml = `
+      <div class="grid-2" style="margin-bottom:14px;">
+        <div class="card">
+          <div class="card-header"><h4 style="margin:0;">Parameter Teknis &amp; Jaringan Pelanggan</h4></div>
+          <div class="card-body" style="display:flex;flex-direction:column;gap:9px;font-size:13px;">
             <div><strong>Customer ID (CID):</strong> <code>${esc(c.customer_cid || 'Menunggu Aktivasi')}</code></div>
-            <div><strong>Alokasi IP / VLAN:</strong> <code>${esc(c.ip_address || '-')}</code> / <code>${esc(c.vlan_id || '-')}</code></div>
-            <div><strong>Hasil Speedtest (Down/Up):</strong> ${c.speedtest_down_mbps > 0 ? `<strong>${c.speedtest_down_mbps} / ${c.speedtest_up_mbps} Mbps</strong> (Latency ${c.latency_ms} ms)` : 'Menunggu Aktivasi'}</div>
-            <div><strong>Tanggal Aktif (RFS):</strong> ${esc(c.activation_date || '-')}</div>
+            <div><strong>Paket Berlangganan:</strong> ${esc(c.package_name || 'Dedicated Korporat')} (<strong>${bwTarget} Mbps</strong> &bull; SLA ${esc(c.package_sla || '99.9')}%)</div>
+            <div><strong>Alokasi IP Address:</strong> <code>${esc(c.ip_address || 'Akan dialokasikan saat aktivasi')}</code></div>
+            <div><strong>VLAN ID:</strong> <code>${esc(c.vlan_id || '-')}</code> &bull; <strong>S/N Router/ONT:</strong> <code>${esc(c.router_sn || '-')}</code></div>
+            <div><strong>Status Survei &amp; Jarak Tarikan FO:</strong> ${esc(c.survey_status || 'Belum')} ${c.survey_odp_distance_m > 0 ? `(${c.survey_odp_distance_m} meter)` : ''}</div>
+            <div><strong>Titik Koordinat Instalasi:</strong> ${custCoord ? `<code>${esc(custCoord)}</code> <a href="${mapsPinUrl(c.latitude, c.longitude)}" target="_blank" style="color:var(--primary-light);font-weight:600;">Buka Peta ↗</a>` : '-'}</div>
+            <div><strong>Tanggal Aktif (RFS):</strong> <strong>${esc(c.activation_date || 'Dalam Proses')}</strong></div>
+          </div>
+        </div>
+
+        <div class="card">
+          <div class="card-header"><h4 style="margin:0;">Hasil Uji Kualitas &amp; Performa Link (NOC)</h4></div>
+          <div class="card-body">
+            ${downVal > 0 ? `
+              <div style="margin-bottom:12px;">
+                <div style="display:flex;justify-content:space-between;font-size:12.5px;">
+                  <span>Throughput Download</span>
+                  <strong>${downVal} / ${bwTarget} Mbps (${downRatio}%)</strong>
+                </div>
+                <div class="portal-link-meter"><div class="portal-link-meter-fill" style="width:${downRatio}%"></div></div>
+              </div>
+              <div style="margin-bottom:12px;">
+                <div style="display:flex;justify-content:space-between;font-size:12.5px;">
+                  <span>Throughput Upload</span>
+                  <strong>${upVal} / ${bwTarget} Mbps (${upRatio}%)</strong>
+                </div>
+                <div class="portal-link-meter"><div class="portal-link-meter-fill" style="width:${upRatio}%"></div></div>
+              </div>
+              <div class="alert-box-soft">
+                <strong>Latency Terukur:</strong> ${Number(c.latency_ms || 0).toFixed(1)} ms &bull; <strong>Status Link:</strong> <span style="color:#15803d;font-weight:700;">Optimal &amp; Terpantau NOC 24/7</span>
+              </div>
+            ` : `
+              <div class="alert-box-soft">
+                Pengujian speedtest dan aktivasi parameter teknis akan tampil secara otomatis setelah Tim NOC menyelesaikan instalasi &amp; uji terima (RFS).
+              </div>
+            `}
+            <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:14px;">
+              <button type="button" class="btn btn-primary btn-sm" onclick="openPortalTicketWithPreset('Gangguan Jaringan / NOC', 'Permintaan Pengecekan Kualitas Jaringan')">🛠️ Laporkan Kendala NOC</button>
+              <button type="button" class="btn btn-outline btn-sm" onclick="openPortalTicketWithPreset('Upgrade Bandwidth', 'Permohonan Upgrade Kapasitas Bandwidth')">⚡ Ajukan Upgrade Bandwidth</button>
+            </div>
           </div>
         </div>
       </div>
-    </div>
-
-    <div class="card" style="margin-bottom:16px;">
-      <div class="card-header">
-        <h4 style="margin:0;">Tagihan &amp; Invoice Resmi Perusahaan (${state.billingInvoices.filter((inv) => inv.status !== 'void').length})</h4>
+    `;
+  } else if (tab === 'billing') {
+    bodyHtml = `
+      <div class="billing-kpi-grid billing-kpi-grid-3" style="margin-bottom:14px;">
+        <div class="billing-kpi-card">
+          <div class="billing-kpi-label">Tagihan Belum Lunas</div>
+          <div class="billing-kpi-value" style="color:${totalUnpaidAmount > 0 ? '#b91c1c' : '#15803d'};">${rp(totalUnpaidAmount)}</div>
+          <div class="billing-kpi-sub">${unpaidInvoices.length} invoice menunggu pembayaran</div>
+        </div>
+        <div class="billing-kpi-card">
+          <div class="billing-kpi-label">Total Sudah Dibayar</div>
+          <div class="billing-kpi-value" style="color:#15803d;">${rp(totalPaidAmount)}</div>
+          <div class="billing-kpi-sub">Dari ${myInvoices.length} invoice diterbitkan</div>
+        </div>
+        <div class="billing-kpi-card">
+          <div class="billing-kpi-label">Rekening Resmi Pembayaran</div>
+          <div style="font-size:13px;font-weight:800;color:#0f172a;margin-top:4px;">${esc(state.settings.bank_name || '-')} &bull; ${esc(state.settings.bank_account_no || '-')}</div>
+          <div class="billing-kpi-sub">a.n ${esc(state.settings.bank_account_name || state.settings.legal_name || '-')}</div>
+        </div>
       </div>
-      <div class="table-wrap">
-        <table class="data-table">
-          <thead><tr><th>No. Invoice</th><th>Periode</th><th>Jatuh Tempo</th><th>Total Tagihan</th><th>Terbayar / Sisa</th><th>Status</th><th>Dokumen</th></tr></thead>
-          <tbody>
-            ${state.billingInvoices.filter((inv) => inv.status !== 'void').length ? state.billingInvoices.filter((inv) => inv.status !== 'void').map((inv) => {
-              const rem = Math.max(0, Number(inv.total_amount || 0) - Number(inv.paid_amount || 0));
-              return `
+
+      <div class="card" style="margin-bottom:16px;">
+        <div class="card-header">
+          <h4 style="margin:0;">Tagihan &amp; Invoice Resmi Perusahaan (${myInvoices.length})</h4>
+        </div>
+        <div class="table-wrap">
+          <table class="data-table">
+            <thead><tr><th>No. Invoice</th><th>Periode</th><th>Jatuh Tempo</th><th>Total Tagihan</th><th>Terbayar / Sisa</th><th>Status</th><th>Aksi</th></tr></thead>
+            <tbody>
+              ${myInvoices.length ? myInvoices.map((inv) => {
+                const rem = Math.max(0, Number(inv.total_amount || 0) - Number(inv.paid_amount || 0));
+                const hasPending = myConfirmations.some((pc) => Number(pc.invoice_id) === Number(inv.id) && pc.status === 'pending');
+                const canConfirm = ['unpaid', 'partial', 'overdue'].includes(inv.status) && rem > 0 && !hasPending;
+                return `
+                  <tr>
+                    <td><strong>${esc(inv.invoice_number)}</strong><div style="font-size:11px;color:var(--text-muted);">${esc(inv.package_name || '-')}</div></td>
+                    <td>${esc(inv.billing_period || inv.issue_date)}</td>
+                    <td>${esc(inv.due_date)}</td>
+                    <td><strong>${rp(inv.total_amount)}</strong><div style="font-size:11px;color:var(--text-muted);">incl. PPN ${inv.tax_rate || 11}%</div></td>
+                    <td><div style="color:#15803d;font-weight:700;">${rp(inv.paid_amount)}</div><div style="font-size:11px;color:${rem > 0 ? '#b91c1c' : '#64748b'};">Sisa: ${rp(rem)}</div></td>
+                    <td>
+                      ${invoiceStatusBadge(inv.status)}
+                      ${hasPending ? '<div style="margin-top:3px;"><span class="inv-status-badge pconf-status-pending">⏳ Menunggu Verifikasi</span></div>' : ''}
+                    </td>
+                    <td class="nowrap">
+                      <div style="display:flex;gap:5px;flex-wrap:wrap;">
+                        <button type="button" class="btn btn-primary btn-xs" onclick="viewBillingInvoicePdf(${inv.id})">👁 PDF</button>
+                        ${canConfirm ? `<button type="button" class="btn btn-success btn-xs" onclick="openPortalPayConfirmModal(${inv.id})">💳 Konfirmasi Bayar</button>` : ''}
+                      </div>
+                    </td>
+                  </tr>
+                `;
+              }).join('') : '<tr><td colspan="7" style="text-align:center;color:var(--text-muted);padding:18px;">Belum ada invoice penagihan yang diterbitkan untuk akun perusahaan Anda.</td></tr>'}
+            </tbody>
+          </table>
+        </div>
+      </div>
+
+      <div class="card">
+        <div class="card-header"><h4 style="margin:0;">Riwayat Konfirmasi Pembayaran Anda (${myConfirmations.length})</h4></div>
+        <div class="table-wrap">
+          <table class="data-table">
+            <thead><tr><th>No. Konfirmasi</th><th>Invoice &amp; Tgl Transfer</th><th>Bank &amp; Ref</th><th>Nominal</th><th>Status &amp; Catatan Finance</th></tr></thead>
+            <tbody>
+              ${myConfirmations.length ? myConfirmations.map((pc) => `
                 <tr>
-                  <td><strong>${esc(inv.invoice_number)}</strong><div style="font-size:11px;color:var(--text-muted);">${esc(inv.package_name || '-')}</div></td>
-                  <td>${esc(inv.billing_period || inv.issue_date)}</td>
-                  <td>${esc(inv.due_date)}</td>
-                  <td><strong>${rp(inv.total_amount)}</strong><div style="font-size:11px;color:var(--text-muted);">incl. PPN ${inv.tax_rate || 11}%</div></td>
-                  <td><div style="color:#15803d;font-weight:700;">${rp(inv.paid_amount)}</div><div style="font-size:11px;color:${rem > 0 ? '#b91c1c' : '#64748b'};">Sisa: ${rp(rem)}</div></td>
-                  <td>${invoiceStatusBadge(inv.status)}</td>
-                  <td class="nowrap">
-                    <button type="button" class="btn btn-primary btn-sm" onclick="viewBillingInvoicePdf(${inv.id})">👁 Lihat / Cetak PDF</button>
+                  <td><strong>${esc(pc.confirmation_no)}</strong></td>
+                  <td><strong>${esc(pc.invoice_number)}</strong><div style="font-size:11px;color:var(--text-muted);">Tgl: ${esc(pc.transfer_date)}</div></td>
+                  <td>${esc(pc.bank_from)}${pc.reference_no ? `<div style="font-size:11px;color:var(--text-muted);">Ref: ${esc(pc.reference_no)}</div>` : ''}</td>
+                  <td><strong>${rp(pc.amount)}</strong></td>
+                  <td>
+                    ${portalConfirmStatusBadge(pc.status)}
+                    ${pc.review_notes ? `<div style="font-size:11.5px;color:var(--text-muted);margin-top:3px;">${esc(pc.review_notes)}</div>` : ''}
                   </td>
                 </tr>
+              `).join('') : '<tr><td colspan="5" style="text-align:center;color:var(--text-muted);padding:18px;">Belum ada pengajuan konfirmasi pembayaran mandiri.</td></tr>'}
+            </tbody>
+          </table>
+        </div>
+      </div>
+    `;
+  } else if (tab === 'docs') {
+    bodyHtml = `
+      ${!isCancelled ? `
+        <div class="card" style="margin-bottom:14px;border-left:4px solid var(--primary);">
+          <div class="card-body">
+            <h4 style="margin:0 0 6px;">Konfirmasi Persetujuan &amp; Nomor Purchase Order (PO)</h4>
+            <p style="margin:0 0 10px;font-size:12.5px;color:var(--text-muted);">
+              ${c.po_number ? `Nomor PO resmi tercatat saat ini: <strong><code>${esc(c.po_number)}</code></strong>. Anda dapat memperbaruinya apabila terdapat revisi PO.` : 'Sudah menyetujui penawaran harga kami? Masukkan Nomor PO / Surat Persetujuan perusahaan Anda agar jadwal instalasi & aktivasi segera diproses.'}
+            </p>
+            <form onsubmit="submitPortalPoForm(event)" style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;">
+              <input type="text" id="portal_po_no" class="form-control" style="max-width:260px;" required placeholder="Nomor PO Resmi (cth: PO/2026/001)" value="${esc(c.po_number || '')}">
+              <input type="text" id="portal_po_note" class="form-control" style="flex:1;min-width:220px;" placeholder="Catatan jadwal instalasi / PIC gedung (opsional)">
+              <button type="submit" class="btn btn-primary btn-sm">✓ Kirim / Konfirmasi PO</button>
+            </form>
+          </div>
+        </div>
+      ` : ''}
+
+      <div class="card">
+        <div class="card-header">
+          <h4 style="margin:0;">Arsip Dokumen Resmi Perusahaan Anda (${myLetters.length})</h4>
+        </div>
+        <div class="table-wrap">
+          <table class="data-table">
+            <thead><tr><th>Nomor Surat</th><th>Perihal</th><th>Tanggal</th><th>Status</th><th>Dokumen</th></tr></thead>
+            <tbody>
+              ${myLetters.length ? myLetters.map((l) => `
+                <tr>
+                  <td><strong>${esc(l.letter_number)}</strong></td>
+                  <td>${esc(l.subject)}</td>
+                  <td>${esc(l.letter_date)}</td>
+                  <td><span class="badge stage-prospek">${esc(l.status)}</span></td>
+                  <td class="nowrap">
+                    <button type="button" class="btn btn-primary btn-sm" onclick="openArchivedLetter(${l.id})">👁 Lihat / Cetak PDF</button>
+                  </td>
+                </tr>
+              `).join('') : '<tr><td colspan="5" style="text-align:center;color:var(--text-muted);padding:20px;">Belum ada dokumen yang diterbitkan untuk akun Anda.</td></tr>'}
+            </tbody>
+          </table>
+        </div>
+      </div>
+    `;
+  } else if (tab === 'tickets') {
+    bodyHtml = `
+      <div class="card">
+        <div class="card-header" style="flex-wrap:wrap;gap:8px;">
+          <div>
+            <h4 style="margin:0;">Pusat Bantuan, Komplain NOC &amp; Permintaan Layanan (${myTickets.length})</h4>
+            <div style="font-size:12px;color:var(--text-muted);">Tim NOC, Sales &amp; Finance kami akan menanggapi setiap tiket secara langsung.</div>
+          </div>
+          <button type="button" class="btn btn-primary btn-sm" onclick="openPortalTicketModal()">+ Buat Tiket Baru</button>
+        </div>
+        <div class="table-wrap">
+          <table class="data-table">
+            <thead><tr><th>No. Tiket &amp; Kategori</th><th>Subjek &amp; Deskripsi</th><th>Prioritas</th><th>Status</th><th>Tanggapan Resmi Tim</th></tr></thead>
+            <tbody>
+              ${myTickets.length ? myTickets.map((t) => `
+                <tr>
+                  <td class="nowrap">
+                    <strong>${esc(t.ticket_number)}</strong>
+                    <div style="font-size:11px;color:var(--text-muted);">${esc(t.category)} &bull; ${esc((t.created_at || '').slice(0, 10))}</div>
+                  </td>
+                  <td style="min-width:220px;">
+                    <strong>${esc(t.subject)}</strong>
+                    <div style="font-size:11.5px;color:var(--text-muted);margin-top:2px;">${esc(t.description)}</div>
+                  </td>
+                  <td><span class="badge ${t.priority === 'kritis' || t.priority === 'tinggi' ? 'prio-tinggi' : 'prio-sedang'}">${esc(t.priority)}</span></td>
+                  <td>${portalTicketStatusBadge(t.status)}</td>
+                  <td style="min-width:220px;">
+                    ${t.staff_reply ? `<div style="font-size:12px;color:#0f172a;">${esc(t.staff_reply)}</div><small style="color:var(--text-muted);">Oleh ${esc(t.replied_by || t.assigned_team)}</small>` : '<span style="color:var(--text-muted);font-size:11.5px;">Menunggu respons tim ' + esc(t.assigned_team || 'NOC') + '...</span>'}
+                  </td>
+                </tr>
+              `).join('') : '<tr><td colspan="5" style="text-align:center;color:var(--text-muted);padding:24px;">Belum ada tiket bantuan. Klik <strong>+ Buat Tiket Baru</strong> jika membutuhkan dukungan NOC, upgrade, atau billing.</td></tr>'}
+            </tbody>
+          </table>
+        </div>
+      </div>
+    `;
+  } else if (tab === 'security') {
+    bodyHtml = `
+      <div class="grid-2">
+        <form class="card" onsubmit="submitChangeOwnPassword(event)">
+          <div class="card-header"><h4 style="margin:0;">Ubah Kata Sandi Akun Portal</h4></div>
+          <div class="card-body">
+            <div class="form-group" style="margin-bottom:10px;">
+              <label>Username Aktif</label>
+              <input type="text" class="form-control" value="${esc(state.user?.username || '')}" disabled>
+            </div>
+            <div class="form-group" style="margin-bottom:10px;">
+              <label>Password Lama *</label>
+              <input type="password" id="cp_old_pw" class="form-control" required placeholder="Masukkan password Anda saat ini">
+            </div>
+            <div class="form-group" style="margin-bottom:10px;">
+              <label>Password Baru (Min. 6 karakter) *</label>
+              <input type="password" id="cp_new_pw" class="form-control" minlength="6" required placeholder="Kombinasi huruf & angka yang kuat">
+            </div>
+            <div class="form-group" style="margin-bottom:14px;">
+              <label>Konfirmasi Password Baru *</label>
+              <input type="password" id="cp_confirm_pw" class="form-control" minlength="6" required placeholder="Ketik ulang password baru">
+            </div>
+            <button type="submit" class="btn btn-primary">Simpan Password Baru</button>
+          </div>
+        </form>
+
+        <div class="card">
+          <div class="card-header"><h4 style="margin:0;">Informasi Akun &amp; Keamanan Sesi</h4></div>
+          <div class="card-body" style="display:flex;flex-direction:column;gap:9px;font-size:13px;">
+            <div><strong>Perusahaan Terhubung:</strong> ${esc(c.company_name)}</div>
+            <div><strong>Customer ID (CID):</strong> <code>${esc(c.customer_cid || 'Proses Aktivasi')}</code></div>
+            <div><strong>Account Manager:</strong> ${esc(c.assigned_sales || '-')}</div>
+            <div><strong>Kontak NOC / Helpdesk:</strong> ${esc(state.settings.whatsapp || state.settings.phone || '-')}</div>
+            <div><strong>Email Resmi:</strong> ${esc(state.settings.email || '-')}</div>
+            <div class="alert-box-soft" style="margin-top:6px;">
+              Akun portal ini hanya dapat mengakses data layanan, dokumen resmi, dan tagihan milik <strong>${esc(c.company_name)}</strong>.
+            </div>
+          </div>
+        </div>
+      </div>
+    `;
+  } else {
+    // Overview Tab
+    const recentActs = (state.activities || []).slice(0, 8);
+    bodyHtml = `
+      ${isCancelled ? `
+        <div class="card" style="margin-bottom:14px;border-left:4px solid #dc2626;background:#fef2f2;">
+          <div class="card-body" style="padding:12px 16px;color:#991b1b;font-size:13px;">
+            <strong>Status Layanan: Dibatalkan / Nonaktif.</strong> Silakan hubungi Account Manager kami jika ingin mengaktifkan kembali permohonan layanan.
+          </div>
+        </div>
+      ` : `
+        <div class="ws-stepper-card">
+          <div class="ws-stepper-head">
+            <div>
+              <strong style="font-size:13.5px;color:#0f172a;">Progres Pemasangan &amp; Aktivasi Layanan</strong>
+              <div style="font-size:12px;color:var(--text-muted);">Tahapan layanan Anda bersama ${esc(state.settings.legal_name || 'PT VIRUZS GLOBAL CONNECTION')}.</div>
+            </div>
+          </div>
+          <div class="ws-stepper">
+            ${STAGES.map((st, idx) => {
+              const isDone = curIdx !== -1 && idx < curIdx;
+              const isCurrent = idx === curIdx;
+              const cls = isDone ? 'done' : (isCurrent ? 'current' : '');
+              const cleanTitle = st.label.replace(/^\d+\.\s*/, '');
+              return `
+                <div class="ws-step ${cls}" style="cursor:default;">
+                  <span class="ws-step-num">${isDone ? '✓' : (idx + 1)}</span>
+                  <div>
+                    <div class="ws-step-title">${esc(cleanTitle)}</div>
+                    <div class="ws-step-sub">${esc(st.desc)}</div>
+                  </div>
+                </div>
               `;
-            }).join('') : '<tr><td colspan="7" style="text-align:center;color:var(--text-muted);padding:18px;">Belum ada invoice penagihan yang diterbitkan untuk akun perusahaan Anda.</td></tr>'}
-          </tbody>
-        </table>
+            }).join('')}
+          </div>
+        </div>
+      `}
+
+      <div class="grid-2" style="margin-bottom:16px;">
+        <div class="card">
+          <div class="card-body">
+            <h4 style="margin-top:0;">Informasi Layanan &amp; Penanggung Jawab</h4>
+            <div style="font-size:13px;display:flex;flex-direction:column;gap:7px;">
+              <div><strong>Perusahaan / Instansi:</strong> ${esc(c.company_name)}</div>
+              <div><strong>PIC Lokasi:</strong> ${esc(c.pic_name)} (${esc(c.pic_title || '-')})</div>
+              <div><strong>Alamat Instalasi:</strong> ${esc(c.address)}, ${esc(c.city)}</div>
+              <div><strong>Account Manager:</strong> ${esc(c.assigned_sales || '-')}</div>
+              <div><strong>Nomor PO / Referensi:</strong> <code>${esc(c.po_number || 'Belum diinput')}</code></div>
+              <div><strong>Paket &amp; Bandwidth:</strong> ${esc(c.package_name || 'Custom')} (${c.bandwidth_need_mbps} Mbps)</div>
+              <div><strong>Biaya Bulanan (+ PPN 11%):</strong> <strong style="color:var(--primary);">${rp(mrcWithPpn)} / bulan</strong></div>
+            </div>
+          </div>
+        </div>
+        <div class="card">
+          <div class="card-body">
+            <h4 style="margin-top:0;">Status Survei, Teknis &amp; Aksi Cepat</h4>
+            <div style="font-size:13px;display:flex;flex-direction:column;gap:7px;">
+              <div><strong>Status Survei:</strong> ${esc(c.survey_status || 'Belum')} ${c.survey_date ? `(${esc(c.survey_date)})` : ''}</div>
+              <div><strong>Customer ID (CID):</strong> <code>${esc(c.customer_cid || 'Menunggu Aktivasi')}</code></div>
+              <div><strong>Alokasi IP / VLAN:</strong> <code>${esc(c.ip_address || '-')}</code> / <code>${esc(c.vlan_id || '-')}</code></div>
+              <div><strong>Hasil Speedtest (Down/Up):</strong> ${c.speedtest_down_mbps > 0 ? `<strong>${c.speedtest_down_mbps} / ${c.speedtest_up_mbps} Mbps</strong> (Latency ${c.latency_ms} ms)` : 'Menunggu Aktivasi'}</div>
+              <div><strong>Tanggal Aktif (RFS):</strong> ${esc(c.activation_date || '-')}</div>
+            </div>
+            <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:14px;">
+              <button type="button" class="btn btn-primary btn-sm" onclick="selectPortalTab('billing')">🧾 Lihat &amp; Konfirmasi Tagihan</button>
+              <button type="button" class="btn btn-outline btn-sm" onclick="openPortalTicketModal()">🛠️ Hubungi NOC / Buat Tiket</button>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <div class="card">
+        <div class="card-header"><h4 style="margin:0;">Linimasa Progres Layanan (${recentActs.length})</h4></div>
+        <div class="card-body" style="padding:12px 16px;">
+          ${recentActs.length ? recentActs.map((a) => `
+            <div style="padding:8px 0;border-bottom:1px dashed var(--border);font-size:12.5px;">
+              <strong>[${esc(a.activity_type)}] ${esc(a.title)}</strong>
+              <div style="color:var(--text-muted);">${esc(a.description)} <small>&bull; ${esc((a.created_at || '').slice(0, 16))}</small></div>
+            </div>
+          `).join('') : '<small style="color:var(--text-muted);">Belum ada riwayat aktivitas layanan.</small>'}
+        </div>
+      </div>
+    `;
+  }
+
+  root.innerHTML = heroHtml + bodyHtml;
+}
+
+function openPortalPayConfirmModal(invId) {
+  const inv = (state.billingInvoices || []).find((x) => Number(x.id) === Number(invId));
+  if (!inv) return;
+  const rem = Math.max(0, Number(inv.total_amount || 0) - Number(inv.paid_amount || 0));
+  document.getElementById('pconf_invoice_id').value = inv.id;
+  document.getElementById('pconf_proof_data').value = '';
+  document.getElementById('pconf_file').value = '';
+  document.getElementById('pconf_file_info').textContent = '';
+  document.getElementById('pconf_subtitle').textContent = `Konfirmasi untuk ${inv.invoice_number} (Jatuh tempo: ${inv.due_date})`;
+  document.getElementById('pconf_info_box').innerHTML = `
+    <div><strong>No. Invoice:</strong> ${esc(inv.invoice_number)} &bull; <strong>Periode:</strong> ${esc(inv.billing_period || '-')}</div>
+    <div><strong>Sisa Tagihan (+PPN):</strong> <strong style="color:#b91c1c;">${rp(rem)}</strong></div>
+    <div style="font-size:11.5px;color:#475569;margin-top:3px;">Rekening Tujuan: <strong>${esc(state.settings.bank_name || '')} ${esc(state.settings.bank_account_no || '')}</strong> a.n <strong>${esc(state.settings.bank_account_name || '')}</strong></div>
+  `;
+  document.getElementById('pconf_date').value = new Date().toISOString().slice(0, 10);
+  document.getElementById('pconf_amount').value = Math.round(rem);
+  document.getElementById('pconf_bank_from').value = '';
+  document.getElementById('pconf_method').value = 'Transfer Bank';
+  document.getElementById('pconf_ref').value = '';
+  document.getElementById('pconf_notes').value = '';
+  openModal('portalPayConfirmModal');
+}
+window.openPortalPayConfirmModal = openPortalPayConfirmModal;
+
+function onPortalProofFileChange(input) {
+  const file = input?.files?.[0];
+  const info = document.getElementById('pconf_file_info');
+  if (!file) {
+    document.getElementById('pconf_proof_data').value = '';
+    if (info) info.textContent = '';
+    return;
+  }
+  if (file.size > 1500000) {
+    toast('Ukuran file bukti transfer maksimal 1.5 MB.', 'error');
+    input.value = '';
+    return;
+  }
+  const reader = new FileReader();
+  reader.onload = () => {
+    document.getElementById('pconf_proof_data').value = String(reader.result || '');
+    if (info) info.textContent = `Terlampir: ${file.name} (${Math.round(file.size / 1024)} KB)`;
+  };
+  reader.readAsDataURL(file);
+}
+window.onPortalProofFileChange = onPortalProofFileChange;
+
+async function submitPortalPaymentConfirmation(e) {
+  e.preventDefault();
+  try {
+    const res = await api('portal_submit_payment_confirmation', {
+      invoice_id: Number(document.getElementById('pconf_invoice_id').value),
+      transfer_date: document.getElementById('pconf_date').value,
+      amount: parseFloat(document.getElementById('pconf_amount').value || '0') || 0,
+      bank_from: document.getElementById('pconf_bank_from').value.trim(),
+      method: document.getElementById('pconf_method').value,
+      reference_no: document.getElementById('pconf_ref').value.trim(),
+      proof_data: document.getElementById('pconf_proof_data').value,
+      notes: document.getElementById('pconf_notes').value.trim(),
+    });
+    closeModal('portalPayConfirmModal');
+    toast(`Konfirmasi ${res.confirmation_no} terkirim! Menunggu verifikasi Finance.`, 'success');
+    await reloadData();
+  } catch (err) {
+    toast(err.message, 'error');
+  }
+}
+window.submitPortalPaymentConfirmation = submitPortalPaymentConfirmation;
+
+function openPortalTicketModal() {
+  document.getElementById('portalTicketForm')?.reset();
+  openModal('portalTicketModal');
+}
+window.openPortalTicketModal = openPortalTicketModal;
+
+function openPortalTicketWithPreset(category, subject) {
+  document.getElementById('portalTicketForm')?.reset();
+  document.getElementById('ptkt_category').value = category;
+  document.getElementById('ptkt_subject').value = subject;
+  openModal('portalTicketModal');
+}
+window.openPortalTicketWithPreset = openPortalTicketWithPreset;
+
+async function submitPortalTicketForm(e) {
+  e.preventDefault();
+  try {
+    const res = await api('portal_create_ticket', {
+      category: document.getElementById('ptkt_category').value,
+      priority: document.getElementById('ptkt_priority').value,
+      subject: document.getElementById('ptkt_subject').value.trim(),
+      description: document.getElementById('ptkt_desc').value.trim(),
+    });
+    closeModal('portalTicketModal');
+    toast(`Tiket ${res.ticket_number} berhasil dikirim ke tim kami!`, 'success');
+    state.portal.tab = 'tickets';
+    await reloadData();
+  } catch (err) {
+    toast(err.message, 'error');
+  }
+}
+window.submitPortalTicketForm = submitPortalTicketForm;
+
+async function submitPortalPoForm(e) {
+  e.preventDefault();
+  try {
+    const res = await api('portal_submit_po', {
+      po_number: document.getElementById('portal_po_no').value.trim(),
+      notes: document.getElementById('portal_po_note').value.trim(),
+    });
+    toast(`PO ${res.po_number} berhasil dikonfirmasi!`, 'success');
+    await reloadData();
+  } catch (err) {
+    toast(err.message, 'error');
+  }
+}
+window.submitPortalPoForm = submitPortalPoForm;
+
+async function submitChangeOwnPassword(e) {
+  e.preventDefault();
+  const oldPw = document.getElementById('cp_old_pw').value;
+  const newPw = document.getElementById('cp_new_pw').value;
+  const confPw = document.getElementById('cp_confirm_pw').value;
+  if (newPw !== confPw) {
+    toast('Konfirmasi password baru tidak cocok.', 'error');
+    return;
+  }
+  try {
+    const res = await api('change_own_password', { old_password: oldPw, new_password: newPw });
+    e.target.reset();
+    toast(res.message || 'Password berhasil diubah!', 'success');
+  } catch (err) {
+    toast(err.message, 'error');
+  }
+}
+window.submitChangeOwnPassword = submitChangeOwnPassword;
+
+function renderTicketsView(root) {
+  const all = state.customerTickets || [];
+  const fSt = state.ticketsFilter?.status || 'all';
+  const q = (state.ticketsFilter?.search || '').trim().toLowerCase();
+  const list = all.filter((t) => {
+    if (fSt !== 'all' && t.status !== fSt) return false;
+    if (q) {
+      const hay = `${t.ticket_number} ${t.company_name} ${t.subject} ${t.category} ${t.customer_cid || ''}`.toLowerCase();
+      if (!hay.includes(q)) return false;
+    }
+    return true;
+  });
+  const openCnt = all.filter((t) => t.status === 'open').length;
+  const progCnt = all.filter((t) => t.status === 'in_progress').length;
+  const resCnt = all.filter((t) => ['resolved', 'closed'].includes(t.status)).length;
+
+  root.innerHTML = `
+    <div class="finder-hero" style="margin-bottom:14px;">
+      <div class="finder-hero-left">
+        <div>
+          <h2 class="finder-hero-title">Tiket Bantuan, Komplain NOC &amp; Permintaan Pelanggan</h2>
+          <p class="finder-hero-sub">Kelola seluruh laporan gangguan, permintaan upgrade bandwidth, serta pertanyaan penagihan yang dikirim langsung oleh pelanggan melalui Portal.</p>
+        </div>
+        <div class="finder-hero-stats">
+          <div class="finder-stat-chip"><span>🔴 Open</span><strong>${openCnt}</strong></div>
+          <div class="finder-stat-chip"><span>🟡 Diproses</span><strong>${progCnt}</strong></div>
+          <div class="finder-stat-chip"><span>✅ Selesai</span><strong>${resCnt}</strong></div>
+        </div>
       </div>
     </div>
 
     <div class="card">
-      <div class="card-header">
-        <h4 style="margin:0;">Arsip Dokumen Resmi Perusahaan Anda (${myLetters.length})</h4>
+      <div class="card-header" style="gap:10px;flex-wrap:wrap;">
+        <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;">
+          <input type="text" class="form-control" style="width:240px;" placeholder="Cari no. tiket, pelanggan, subjek..." value="${esc(state.ticketsFilter?.search || '')}" oninput="state.ticketsFilter.search=this.value;renderView();">
+          <select class="form-control" style="width:auto;" onchange="state.ticketsFilter.status=this.value;renderView();">
+            <option value="all" ${fSt === 'all' ? 'selected' : ''}>Semua Status</option>
+            <option value="open" ${fSt === 'open' ? 'selected' : ''}>Open</option>
+            <option value="in_progress" ${fSt === 'in_progress' ? 'selected' : ''}>Diproses Tim</option>
+            <option value="resolved" ${fSt === 'resolved' ? 'selected' : ''}>Selesai</option>
+            <option value="closed" ${fSt === 'closed' ? 'selected' : ''}>Ditutup</option>
+          </select>
+        </div>
       </div>
       <div class="table-wrap">
         <table class="data-table">
-          <thead><tr><th>Nomor Surat</th><th>Perihal</th><th>Tanggal</th><th>Status</th><th>Dokumen</th></tr></thead>
+          <thead><tr><th>No. Tiket &amp; Tanggal</th><th>Pelanggan</th><th>Kategori &amp; Subjek</th><th>Prioritas</th><th>Status</th><th>Tanggapan Terakhir</th><th>Aksi</th></tr></thead>
           <tbody>
-            ${myLetters.length ? myLetters.map((l) => `
+            ${list.length ? list.map((t) => `
               <tr>
-                <td><strong>${esc(l.letter_number)}</strong></td>
-                <td>${esc(l.subject)}</td>
-                <td>${esc(l.letter_date)}</td>
-                <td><span class="badge stage-prospek">${esc(l.status)}</span></td>
-                <td class="nowrap">
-                  <button type="button" class="btn btn-primary btn-sm" onclick="openArchivedLetter(${l.id})">👁 Lihat / Cetak PDF</button>
-                </td>
+                <td class="nowrap"><strong>${esc(t.ticket_number)}</strong><div style="font-size:11px;color:var(--text-muted);">${esc((t.created_at || '').slice(0, 16))}</div></td>
+                <td><strong>${esc(t.company_name)}</strong> ${segmentBadge(t.segment)}<div style="font-size:11px;color:var(--text-muted);">${esc(t.pic_name || '-')} ${t.customer_cid ? `&bull; ${esc(t.customer_cid)}` : ''}</div></td>
+                <td><small style="color:var(--primary);font-weight:700;">${esc(t.category)}</small><div><strong>${esc(t.subject)}</strong></div><div style="font-size:11.5px;color:var(--text-muted);">${esc(t.description)}</div></td>
+                <td><span class="badge ${t.priority === 'kritis' || t.priority === 'tinggi' ? 'prio-tinggi' : 'prio-sedang'}">${esc(t.priority)}</span></td>
+                <td>${portalTicketStatusBadge(t.status)}</td>
+                <td>${t.staff_reply ? `<div style="font-size:12px;">${esc(t.staff_reply)}</div><small style="color:var(--text-muted);">${esc(t.replied_by || '-')}</small>` : '<small style="color:var(--text-muted);">Belum dibalas</small>'}</td>
+                <td class="nowrap"><button type="button" class="btn btn-primary btn-xs" onclick="openStaffTicketReplyModal(${t.id})">💬 Tanggapi</button></td>
               </tr>
-            `).join('') : '<tr><td colspan="5" style="text-align:center;color:var(--text-muted);padding:20px;">Belum ada dokumen yang diterbitkan untuk akun Anda.</td></tr>'}
+            `).join('') : '<tr><td colspan="7" style="text-align:center;color:var(--text-muted);padding:24px;">Belum ada tiket pelanggan pada filter ini.</td></tr>'}
           </tbody>
         </table>
       </div>
     </div>
   `;
 }
+
+function openStaffTicketReplyModal(id) {
+  const t = (state.customerTickets || []).find((x) => Number(x.id) === Number(id));
+  if (!t) return;
+  document.getElementById('stkt_id').value = t.id;
+  document.getElementById('stkt_title').textContent = `Tiket ${t.ticket_number} — ${t.company_name}`;
+  document.getElementById('stkt_sub').textContent = `${t.category} • Prioritas: ${t.priority}`;
+  document.getElementById('stkt_detail_box').innerHTML = `<strong>${esc(t.subject)}</strong><div style="margin-top:4px;">${esc(t.description)}</div>`;
+  document.getElementById('stkt_status').value = t.status === 'open' ? 'in_progress' : t.status;
+  document.getElementById('stkt_reply').value = t.staff_reply || '';
+  openModal('staffTicketReplyModal');
+}
+window.openStaffTicketReplyModal = openStaffTicketReplyModal;
+
+async function submitStaffTicketReply(e) {
+  e.preventDefault();
+  try {
+    await api('reply_customer_ticket', {
+      id: Number(document.getElementById('stkt_id').value),
+      status: document.getElementById('stkt_status').value,
+      staff_reply: document.getElementById('stkt_reply').value.trim(),
+    });
+    closeModal('staffTicketReplyModal');
+    toast('Balasan tiket berhasil dikirim ke Portal Pelanggan!', 'success');
+    await reloadData();
+  } catch (err) {
+    toast(err.message, 'error');
+  }
+}
+window.submitStaffTicketReply = submitStaffTicketReply;
+
+function viewPortalProofModal(confId) {
+  const pc = (state.paymentConfirmations || []).find((x) => Number(x.id) === Number(confId));
+  if (!pc || !pc.proof_data) {
+    toast('Tidak ada lampiran bukti pada konfirmasi ini.', 'info');
+    return;
+  }
+  document.getElementById('proofModalTitle').textContent = `Bukti Transfer: ${pc.confirmation_no} (${pc.company_name})`;
+  const body = document.getElementById('proofModalBody');
+  if (pc.proof_data.startsWith('data:application/pdf')) {
+    body.innerHTML = `<iframe src="${pc.proof_data}" style="width:100%;height:480px;border:none;border-radius:8px;"></iframe>`;
+  } else {
+    body.innerHTML = `<img src="${pc.proof_data}" alt="Bukti Transfer" style="max-width:100%;max-height:520px;border-radius:8px;box-shadow:var(--shadow);">`;
+  }
+  openModal('proofPreviewModal');
+}
+window.viewPortalProofModal = viewPortalProofModal;
+
+async function reviewPortalConfirmation(confId, decision) {
+  let reviewNotes = '';
+  if (decision === 'reject') {
+    reviewNotes = prompt('Masukkan alasan penolakan konfirmasi transfer ini (akan dibaca pelanggan):') || '';
+    if (!reviewNotes.trim()) return;
+  } else {
+    if (!confirm('Setujui konfirmasi transfer ini dan catat otomatis sebagai pembayaran resmi?')) return;
+  }
+  try {
+    const res = await api('review_payment_confirmation', { id: confId, decision, review_notes: reviewNotes.trim() });
+    toast(decision === 'approve' ? `Pembayaran disetujui (${res.payment_number})!` : 'Konfirmasi pembayaran ditolak.', 'success');
+    await reloadData();
+  } catch (err) {
+    toast(err.message, 'error');
+  }
+}
+window.reviewPortalConfirmation = reviewPortalConfirmation;
 
 /* ============================================================================
  * INVOICE PENAGIHAN & LAPORAN KEUANGAN (ADMIN & FINANCE)
@@ -6123,10 +6883,45 @@ function renderBillingView(root) {
     <div style="display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap;margin-bottom:14px;">
       <div class="billing-tabs">
         <button type="button" class="billing-tab-btn ${tab === 'invoices' ? 'active' : ''}" onclick="setBillingTab('invoices')">🧾 Invoice Penagihan (${allInv.length})</button>
+        <button type="button" class="billing-tab-btn ${tab === 'confirmations' ? 'active' : ''}" onclick="setBillingTab('confirmations')">💳 Verifikasi Bayar Klien (${(state.paymentConfirmations || []).filter((p) => p.status === 'pending').length})</button>
         <button type="button" class="billing-tab-btn ${tab === 'reports' ? 'active' : ''}" onclick="setBillingTab('reports')">📊 Laporan Keuangan &amp; Laba/Rugi</button>
       </div>
     </div>
   `;
+
+  if (tab === 'confirmations') {
+    const confs = state.paymentConfirmations || [];
+    root.innerHTML = heroHtml + `
+      <div class="card">
+        <div class="card-header">
+          <h4 style="margin:0;">Daftar Konfirmasi Transfer dari Portal Pelanggan (${confs.length})</h4>
+        </div>
+        <div class="table-wrap">
+          <table class="data-table">
+            <thead><tr><th>No. Konfirmasi &amp; Tgl</th><th>Pelanggan &amp; Invoice</th><th>Bank &amp; Referensi</th><th>Nominal</th><th>Status</th><th>Aksi</th></tr></thead>
+            <tbody>
+              ${confs.length ? confs.map((pc) => `
+                <tr>
+                  <td><strong>${esc(pc.confirmation_no)}</strong><div style="font-size:11px;color:var(--text-muted);">Tgl Transfer: ${esc(pc.transfer_date)}</div></td>
+                  <td><strong>${esc(pc.company_name)}</strong> ${segmentBadge(pc.segment)}<div style="font-size:11px;color:var(--text-muted);">${esc(pc.invoice_number)} (Tagihan: ${rp(pc.total_amount)})</div></td>
+                  <td>${esc(pc.bank_from)} (${esc(pc.method)})${pc.reference_no ? `<div style="font-size:11px;color:var(--text-muted);">Ref: ${esc(pc.reference_no)}</div>` : ''}${pc.notes ? `<div style="font-size:11px;color:var(--text-muted);">${esc(pc.notes)}</div>` : ''}</td>
+                  <td><strong style="color:#15803d;">${rp(pc.amount)}</strong></td>
+                  <td>${portalConfirmStatusBadge(pc.status)}${pc.review_notes ? `<div style="font-size:11px;color:var(--text-muted);margin-top:2px;">${esc(pc.review_notes)}</div>` : ''}</td>
+                  <td class="nowrap">
+                    <div style="display:flex;gap:4px;flex-wrap:wrap;">
+                      ${pc.proof_data ? `<button type="button" class="btn btn-outline btn-xs" onclick="viewPortalProofModal(${pc.id})">👁 Bukti</button>` : ''}
+                      ${pc.status === 'pending' ? `<button type="button" class="btn btn-success btn-xs" onclick="reviewPortalConfirmation(${pc.id}, 'approve')">✓ Setujui &amp; Lunas</button><button type="button" class="btn btn-danger btn-xs" onclick="reviewPortalConfirmation(${pc.id}, 'reject')">✕ Tolak</button>` : ''}
+                    </div>
+                  </td>
+                </tr>
+              `).join('') : '<tr><td colspan="6" style="text-align:center;color:var(--text-muted);padding:24px;">Belum ada konfirmasi pembayaran yang dikirim pelanggan melalui Portal.</td></tr>'}
+            </tbody>
+          </table>
+        </div>
+      </div>
+    `;
+    return;
+  }
 
   if (tab === 'reports') {
     const repPeriod = state.billing.reportPeriod || 'all';

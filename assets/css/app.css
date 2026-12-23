@@ -4113,11 +4113,16 @@ table.data-table tr:hover td {
   gap: 12px;
   margin-bottom: 14px;
 }
+.billing-kpi-grid.billing-kpi-grid-3 {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+}
 @media (max-width: 1024px) {
-  .billing-kpi-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .billing-kpi-grid,
+  .billing-kpi-grid.billing-kpi-grid-3 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }
 @media (max-width: 600px) {
-  .billing-kpi-grid { grid-template-columns: 1fr; }
+  .billing-kpi-grid,
+  .billing-kpi-grid.billing-kpi-grid-3 { grid-template-columns: 1fr; }
 }
 .billing-kpi-card {
   background: #ffffff;
@@ -4248,3 +4253,35 @@ table.data-table tr:hover td {
   font-size: 11px;
   border-radius: 6px;
 }
+
+/* Customer Portal & Support Tickets */
+.portal-share-box {
+  margin-top: 12px;
+  padding: 10px 12px;
+  background: #f0fdf4;
+  border: 1px solid #bbf7d0;
+  border-radius: 10px;
+  font-size: 12px;
+  color: #166534;
+  line-height: 1.5;
+}
+.portal-link-meter {
+  height: 10px;
+  background: #e2e8f0;
+  border-radius: 999px;
+  overflow: hidden;
+  margin-top: 6px;
+}
+.portal-link-meter-fill {
+  height: 100%;
+  border-radius: 999px;
+  background: linear-gradient(90deg, #10b981, #2563eb);
+  transition: width 0.3s ease;
+}
+.tkt-status-open { background: #fee2e2; color: #b91c1c; }
+.tkt-status-in_progress { background: #fef3c7; color: #b45309; }
+.tkt-status-resolved { background: #dcfce7; color: #15803d; }
+.tkt-status-closed { background: #f1f5f9; color: #475569; }
+.pconf-status-pending { background: #fef3c7; color: #b45309; }
+.pconf-status-approved { background: #dcfce7; color: #15803d; }
+.pconf-status-rejected { background: #fee2e2; color: #b91c1c; }

@@ -276,3 +276,49 @@ CREATE TABLE IF NOT EXISTS `billing_payments` (
   CONSTRAINT `fk_pay_invoice` FOREIGN KEY (`invoice_id`) REFERENCES `billing_invoices`(`id`) ON DELETE CASCADE,
   CONSTRAINT `fk_pay_customer` FOREIGN KEY (`customer_id`) REFERENCES `customers`(`id`) ON DELETE CASCADE
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE IF NOT EXISTS `customer_tickets` (
+  `id` INT UNSIGNED NOT NULL AUTO_INCREMENT PRIMARY KEY,
+  `customer_id` INT UNSIGNED NOT NULL,
+  `ticket_number` VARCHAR(64) NOT NULL UNIQUE,
+  `category` VARCHAR(80) NOT NULL DEFAULT 'Gangguan Jaringan / NOC',
+  `priority` VARCHAR(32) NOT NULL DEFAULT 'normal',
+  `subject` VARCHAR(255) NOT NULL,
+  `description` TEXT NULL,
+  `status` VARCHAR(32) NOT NULL DEFAULT 'open',
+  `assigned_team` VARCHAR(64) NOT NULL DEFAULT 'NOC',
+  `staff_reply` TEXT NULL,
+  `replied_by` VARCHAR(191) NOT NULL DEFAULT '',
+  `created_by` VARCHAR(191) NOT NULL DEFAULT 'Portal Pelanggan',
+  `resolved_at` VARCHAR(32) NOT NULL DEFAULT '',
+  `created_at` DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  `updated_at` DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  INDEX `idx_tkt_customer` (`customer_id`),
+  INDEX `idx_tkt_status` (`status`),
+  CONSTRAINT `fk_tkt_customer` FOREIGN KEY (`customer_id`) REFERENCES `customers`(`id`) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE IF NOT EXISTS `portal_payment_confirmations` (
+  `id` INT UNSIGNED NOT NULL AUTO_INCREMENT PRIMARY KEY,
+  `invoice_id` INT UNSIGNED NOT NULL,
+  `customer_id` INT UNSIGNED NOT NULL,
+  `confirmation_no` VARCHAR(64) NOT NULL UNIQUE,
+  `transfer_date` VARCHAR(32) NOT NULL,
+  `amount` DOUBLE NOT NULL DEFAULT 0,
+  `bank_from` VARCHAR(120) NOT NULL DEFAULT '',
+  `method` VARCHAR(64) NOT NULL DEFAULT 'Transfer Bank',
+  `reference_no` VARCHAR(120) NOT NULL DEFAULT '',
+  `proof_data` LONGTEXT NULL,
+  `notes` VARCHAR(255) NOT NULL DEFAULT '',
+  `status` VARCHAR(24) NOT NULL DEFAULT 'pending',
+  `review_notes` VARCHAR(255) NOT NULL DEFAULT '',
+  `reviewed_by` VARCHAR(191) NOT NULL DEFAULT '',
+  `reviewed_at` VARCHAR(32) NOT NULL DEFAULT '',
+  `submitted_by` VARCHAR(191) NOT NULL DEFAULT 'Portal Pelanggan',
+  `created_at` DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  INDEX `idx_pconf_invoice` (`invoice_id`),
+  INDEX `idx_pconf_customer` (`customer_id`),
+  INDEX `idx_pconf_status` (`status`),
+  CONSTRAINT `fk_pconf_invoice` FOREIGN KEY (`invoice_id`) REFERENCES `billing_invoices`(`id`) ON DELETE CASCADE,
+  CONSTRAINT `fk_pconf_customer` FOREIGN KEY (`customer_id`) REFERENCES `customers`(`id`) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;

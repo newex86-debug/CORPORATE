@@ -13,7 +13,8 @@ $brandCode = htmlspecialchars($settings['brand_code'] ?? 'VGC', ENT_QUOTES, 'UTF
 $sidebarLogoData = htmlspecialchars((string)($settings['sidebar_logo_data'] ?? ''), ENT_QUOTES, 'UTF-8');
 $sidebarShowText = !isset($settings['sidebar_show_text']) || (int)$settings['sidebar_show_text'] === 1;
 $sidebarLogoHeight = max(20, min(84, (int)($settings['sidebar_logo_height'] ?? ($sidebarShowText ? 38 : 44))));
-$sidebarLogoAlign = in_array((string)($settings['sidebar_logo_align'] ?? 'left'), ['left', 'center', 'right'], true) ? (string)$settings['sidebar_logo_align'] : 'left';
+$sidebarLogoAlignRaw = (string)($settings['sidebar_logo_align'] ?? 'left');
+$sidebarLogoAlign = in_array($sidebarLogoAlignRaw, ['left', 'center', 'right'], true) ? $sidebarLogoAlignRaw : 'left';
 $sidebarLogoOffsetX = max(-50, min(50, (int)($settings['sidebar_logo_offset_x'] ?? 0)));
 $sidebarLogoOffsetY = max(-24, min(24, (int)($settings['sidebar_logo_offset_y'] ?? 0)));
 $sidebarJustify = $sidebarLogoAlign === 'center' ? 'center' : ($sidebarLogoAlign === 'right' ? 'flex-end' : 'flex-start');
@@ -169,13 +170,54 @@ $jsVer = @filemtime(__DIR__ . '/assets/js/app.js') ?: time();
     </div>
 
     <nav class="sidebar-nav">
-      <div class="nav-section">Menu Utama</div>
-      <button class="nav-item active" data-view="dashboard">
+      <div class="nav-section" id="navMainSectionLabel">Menu Utama</div>
+      <button class="nav-item active" data-view="dashboard" id="navDashboardBtn">
         <span class="nav-item-left">
           <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="3" width="7" height="9" rx="1"/><rect x="14" y="3" width="7" height="5" rx="1"/><rect x="14" y="12" width="7" height="9" rx="1"/><rect x="3" y="16" width="7" height="5" rx="1"/></svg>
           Dashboard
         </span>
       </button>
+      <div id="portalNavGroup" style="display:none;">
+        <button type="button" class="nav-item active" data-portal-tab="overview" onclick="selectPortalTab('overview')">
+          <span class="nav-item-left">
+            <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 9l9-7 9 7v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/><polyline points="9 22 9 12 15 12 15 22"/></svg>
+            Ringkasan Layanan
+          </span>
+        </button>
+        <button type="button" class="nav-item" data-portal-tab="tech" onclick="selectPortalTab('tech')">
+          <span class="nav-item-left">
+            <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M5 12.55a11 11 0 0 1 14.08 0"/><path d="M1.42 9a16 16 0 0 1 21.16 0"/><path d="M8.53 16.11a6 6 0 0 1 6.95 0"/><line x1="12" y1="20" x2="12.01" y2="20"/></svg>
+            Teknis &amp; Jaringan
+          </span>
+        </button>
+        <button type="button" class="nav-item" data-portal-tab="billing" onclick="selectPortalTab('billing')">
+          <span class="nav-item-left">
+            <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="2" y="5" width="20" height="14" rx="2"/><line x1="2" y1="10" x2="22" y2="10"/></svg>
+            Tagihan &amp; Bayar
+          </span>
+          <span class="nav-pill" id="navPortalUnpaidCount">0</span>
+        </button>
+        <button type="button" class="nav-item" data-portal-tab="docs" onclick="selectPortalTab('docs')">
+          <span class="nav-item-left">
+            <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/></svg>
+            Dokumen &amp; PO
+          </span>
+          <span class="nav-pill" id="navPortalDocsCount">0</span>
+        </button>
+        <button type="button" class="nav-item" data-portal-tab="tickets" onclick="selectPortalTab('tickets')">
+          <span class="nav-item-left">
+            <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg>
+            Tiket &amp; Bantuan
+          </span>
+          <span class="nav-pill" id="navPortalTicketsCount">0</span>
+        </button>
+        <button type="button" class="nav-item" data-portal-tab="security" onclick="selectPortalTab('security')">
+          <span class="nav-item-left">
+            <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="11" width="18" height="11" rx="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg>
+            Keamanan Akun
+          </span>
+        </button>
+      </div>
       <div class="nav-group">
         <button class="nav-item" data-view="finder" id="navFinderBtn">
           <span class="nav-item-left">
@@ -231,6 +273,13 @@ $jsVer = @filemtime(__DIR__ . '/assets/js/app.js') ?: time();
         </span>
         <span class="nav-pill" id="navBillingUnpaidCount">0</span>
       </button>
+      <button class="nav-item" data-view="tickets" id="navTicketsBtn" style="display:none;">
+        <span class="nav-item-left">
+          <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg>
+          Tiket Pelanggan
+        </span>
+        <span class="nav-pill" id="navTicketsOpenCount">0</span>
+      </button>
       <button class="nav-item" data-view="users" id="navUsersBtn" style="display:none;">
         <span class="nav-item-left">
           <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M23 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg>
@@ -251,7 +300,7 @@ $jsVer = @filemtime(__DIR__ . '/assets/js/app.js') ?: time();
       <button type="button" class="btn-sidebar-logout" onclick="logoutUser()" title="Keluar dari akun ini">🚪 Keluar / Ganti Akun</button>
     </div>
 
-    <div class="sidebar-footer">
+    <div class="sidebar-footer" id="sidebarFooterNote">
       <div>Segmen Target:</div>
       <div style="color:#fff;font-weight:600;margin-top:2px;">Sekolah • Hotel • Perusahaan • Mitra Reseller • POP</div>
     </div>
@@ -1171,7 +1220,7 @@ $jsVer = @filemtime(__DIR__ . '/assets/js/app.js') ?: time();
         <div class="form-grid" style="gap:10px;">
           <div class="form-group">
             <label>Username Login *</label>
-            <input type="text" id="uf_username" class="form-control" required placeholder="cth: sales3, budi.noc" pattern="[a-z0-9._-]{3,32}">
+            <input type="text" id="uf_username" class="form-control" required placeholder="cth: sales3, budi.noc" pattern="[a-z0-9._\-]{3,32}">
           </div>
           <div class="form-group">
             <label>Role / Hak Akses *</label>
@@ -1283,7 +1332,7 @@ $jsVer = @filemtime(__DIR__ . '/assets/js/app.js') ?: time();
         <div class="form-grid" style="gap:10px;margin-top:12px;">
           <div class="form-group">
             <label>Diskon Tambahan (Rp)</label>
-            <input type="number" id="invf_discount" class="form-control" min="0" step="1000" value="0" oninput="recalcInvoiceModalTotals()">
+            <input type="number" id="invf_discount" class="form-control" min="0" step="1" value="0" oninput="recalcInvoiceModalTotals()">
           </div>
           <div class="form-group">
             <label>Tarif PPN (%)</label>
@@ -1291,7 +1340,7 @@ $jsVer = @filemtime(__DIR__ . '/assets/js/app.js') ?: time();
           </div>
           <div class="form-group">
             <label>Estimasi HPP / Modal Layanan (Rp)</label>
-            <input type="number" id="invf_cost_amount" class="form-control" min="0" step="1000" value="0" oninput="recalcInvoiceModalTotals()">
+            <input type="number" id="invf_cost_amount" class="form-control" min="0" step="1" value="0" oninput="recalcInvoiceModalTotals()">
           </div>
           <div class="form-group">
             <label>Nama Paket (Snapshot)</label>
@@ -1404,6 +1453,214 @@ $jsVer = @filemtime(__DIR__ . '/assets/js/app.js') ?: time();
         <button type="submit" class="btn btn-primary">Terbitkan Massal Sekarang</button>
       </div>
     </form>
+  </div>
+</div>
+
+<!-- Modal: Provision Akun Portal Pelanggan (1-Klik dari Workspace) -->
+<div class="modal-backdrop no-print" id="portalProvisionModal">
+  <div class="modal-dialog" style="max-width:520px;">
+    <div class="modal-header modal-header-accent">
+      <div>
+        <h3 class="card-title" id="ppModalTitle">Kelola Akun Portal Pelanggan</h3>
+        <div style="font-size:11.5px;color:var(--text-muted);" id="ppModalSub">Atur kredensial login khusus klien untuk mengakses progres aktivasi, invoice, dan tiket bantuan.</div>
+      </div>
+      <button class="btn btn-ghost btn-sm" type="button" onclick="closeModal('portalProvisionModal')">✕</button>
+    </div>
+    <form id="portalProvisionForm" onsubmit="submitPortalProvisionForm(event)">
+      <div class="modal-body">
+        <input type="hidden" id="pp_customer_id">
+        <div class="alert-box-soft" id="pp_status_banner" style="margin-bottom:12px;"></div>
+        <div class="form-grid" style="gap:10px;">
+          <div class="form-group">
+            <label>Username Login Portal *</label>
+            <input type="text" id="pp_username" class="form-control" required pattern="[a-z0-9._\-]{3,32}" placeholder="cth: klien.indomart" oninput="updatePortalSharePreview()">
+          </div>
+          <div class="form-group">
+            <label id="pp_password_lbl">Password Login *</label>
+            <div style="display:flex;gap:6px;">
+              <input type="text" id="pp_password" class="form-control" placeholder="Min. 4 karakter" oninput="updatePortalSharePreview()">
+              <button type="button" class="btn btn-outline btn-sm" onclick="generatePortalPassword()" title="Buat password acak">🎲 Acak</button>
+            </div>
+          </div>
+          <div class="form-group full">
+            <label>Nama Tampilan Portal</label>
+            <input type="text" id="pp_full_name" class="form-control" placeholder="cth: Portal Resmi Indomart">
+          </div>
+          <div class="form-group full" style="margin-bottom:0;">
+            <label style="display:flex;align-items:center;gap:8px;padding:9px 11px;background:#f8fafc;border:1px solid var(--border);border-radius:8px;font-size:12.5px;font-weight:600;cursor:pointer;margin:0;">
+              <input type="checkbox" id="pp_is_active" checked>
+              Akun Portal Aktif (Pelanggan Diizinkan Login)
+            </label>
+          </div>
+        </div>
+        <div id="pp_share_box" class="portal-share-box" style="display:none;"></div>
+      </div>
+      <div class="modal-footer" style="justify-content:space-between;flex-wrap:wrap;gap:8px;">
+        <div style="display:flex;gap:6px;">
+          <button type="button" class="btn btn-outline btn-sm" onclick="copyPortalInviteText()">📋 Salin Akses</button>
+          <button type="button" class="btn btn-success btn-sm" onclick="sendPortalInviteWa()">💬 Kirim via WA</button>
+        </div>
+        <div style="display:flex;gap:8px;">
+          <button type="button" class="btn btn-outline" onclick="closeModal('portalProvisionModal')">Tutup</button>
+          <button type="submit" class="btn btn-primary">Simpan Akun Portal</button>
+        </div>
+      </div>
+    </form>
+  </div>
+</div>
+
+<!-- Modal: Konfirmasi Pembayaran oleh Pelanggan -->
+<div class="modal-backdrop no-print" id="portalPayConfirmModal">
+  <div class="modal-dialog" style="max-width:520px;">
+    <div class="modal-header modal-header-accent">
+      <div>
+        <h3 class="card-title">Konfirmasi Pembayaran Invoice</h3>
+        <div style="font-size:11.5px;color:var(--text-muted);" id="pconf_subtitle">Kirim informasi transfer agar segera diverifikasi oleh Tim Finance.</div>
+      </div>
+      <button class="btn btn-ghost btn-sm" type="button" onclick="closeModal('portalPayConfirmModal')">✕</button>
+    </div>
+    <form id="portalPayConfirmForm" onsubmit="submitPortalPaymentConfirmation(event)">
+      <div class="modal-body">
+        <input type="hidden" id="pconf_invoice_id">
+        <input type="hidden" id="pconf_proof_data">
+        <div class="pay-summary-box" id="pconf_info_box" style="margin-bottom:10px;"></div>
+        <div class="form-grid" style="gap:10px;">
+          <div class="form-group">
+            <label>Tanggal Transfer *</label>
+            <input type="date" id="pconf_date" class="form-control" required>
+          </div>
+          <div class="form-group">
+            <label>Nominal Ditransfer (Rp) *</label>
+            <input type="number" id="pconf_amount" class="form-control" min="1" step="1" required>
+          </div>
+          <div class="form-group">
+            <label>Bank / Channel Pengirim *</label>
+            <input type="text" id="pconf_bank_from" class="form-control" required placeholder="cth: BCA a.n PT Indomarco">
+          </div>
+          <div class="form-group">
+            <label>Metode Pembayaran</label>
+            <select id="pconf_method" class="form-control">
+              <option value="Transfer Bank">Transfer Bank</option>
+              <option value="Virtual Account">Virtual Account</option>
+              <option value="QRIS">QRIS</option>
+              <option value="Cek/Giro">Cek / Giro</option>
+            </select>
+          </div>
+          <div class="form-group full">
+            <label>Nomor Referensi / Kode Transaksi</label>
+            <input type="text" id="pconf_ref" class="form-control" placeholder="cth: TRF-20261223-8821">
+          </div>
+          <div class="form-group full">
+            <label>Unggah Bukti Transfer (Opsional — PNG/JPG/PDF, maks. 1.5 MB)</label>
+            <input type="file" id="pconf_file" class="form-control" accept="image/*,application/pdf" onchange="onPortalProofFileChange(this)">
+            <small id="pconf_file_info" style="color:var(--text-muted);font-size:11px;"></small>
+          </div>
+          <div class="form-group full" style="margin-bottom:0;">
+            <label>Catatan Tambahan</label>
+            <input type="text" id="pconf_notes" class="form-control" placeholder="Keterangan tambahan untuk tim Finance">
+          </div>
+        </div>
+      </div>
+      <div class="modal-footer">
+        <button type="button" class="btn btn-outline" onclick="closeModal('portalPayConfirmModal')">Batal</button>
+        <button type="submit" class="btn btn-primary">Kirim Konfirmasi Pembayaran</button>
+      </div>
+    </form>
+  </div>
+</div>
+
+<!-- Modal: Buat Tiket Bantuan Pelanggan -->
+<div class="modal-backdrop no-print" id="portalTicketModal">
+  <div class="modal-dialog" style="max-width:520px;">
+    <div class="modal-header modal-header-accent">
+      <div>
+        <h3 class="card-title">Buat Tiket Bantuan &amp; Layanan</h3>
+        <div style="font-size:11.5px;color:var(--text-muted);">Laporkan kendala koneksi ke Tim NOC, ajukan upgrade bandwidth, atau konsultasi tagihan.</div>
+      </div>
+      <button class="btn btn-ghost btn-sm" type="button" onclick="closeModal('portalTicketModal')">✕</button>
+    </div>
+    <form id="portalTicketForm" onsubmit="submitPortalTicketForm(event)">
+      <div class="modal-body">
+        <div class="form-grid" style="gap:10px;">
+          <div class="form-group">
+            <label>Kategori Layanan *</label>
+            <select id="ptkt_category" class="form-control">
+              <option value="Gangguan Jaringan / NOC">Gangguan Jaringan / NOC</option>
+              <option value="Upgrade Bandwidth">Upgrade / Penambahan Bandwidth</option>
+              <option value="Tagihan & Faktur">Tagihan &amp; Faktur Pajak</option>
+              <option value="Administrasi & Kontrak">Administrasi &amp; Kontrak</option>
+            </select>
+          </div>
+          <div class="form-group">
+            <label>Tingkat Prioritas *</label>
+            <select id="ptkt_priority" class="form-control">
+              <option value="normal">Normal</option>
+              <option value="tinggi">Tinggi (Perlu Prioritas)</option>
+              <option value="kritis">Kritis (Koneksi Terputus / Down)</option>
+            </select>
+          </div>
+          <div class="form-group full">
+            <label>Subjek / Judul Permintaan *</label>
+            <input type="text" id="ptkt_subject" class="form-control" required placeholder="cth: Permintaan Upgrade 300 Mbps ke 500 Mbps / Latency Meningkat">
+          </div>
+          <div class="form-group full" style="margin-bottom:0;">
+            <label>Detail Keluhan atau Kebutuhan *</label>
+            <textarea id="ptkt_desc" class="form-control" rows="4" required placeholder="Jelaskan kondisi jaringan, waktu kejadian, atau kapasitas yang dibutuhkan..."></textarea>
+          </div>
+        </div>
+      </div>
+      <div class="modal-footer">
+        <button type="button" class="btn btn-outline" onclick="closeModal('portalTicketModal')">Batal</button>
+        <button type="submit" class="btn btn-primary">Kirim Tiket Sekarang</button>
+      </div>
+    </form>
+  </div>
+</div>
+
+<!-- Modal: Tanggapi Tiket Pelanggan (Staff) -->
+<div class="modal-backdrop no-print" id="staffTicketReplyModal">
+  <div class="modal-dialog" style="max-width:540px;">
+    <div class="modal-header modal-header-accent">
+      <div>
+        <h3 class="card-title" id="stkt_title">Tanggapi Tiket Pelanggan</h3>
+        <div style="font-size:11.5px;color:var(--text-muted);" id="stkt_sub">-</div>
+      </div>
+      <button class="btn btn-ghost btn-sm" type="button" onclick="closeModal('staffTicketReplyModal')">✕</button>
+    </div>
+    <form id="staffTicketReplyForm" onsubmit="submitStaffTicketReply(event)">
+      <div class="modal-body">
+        <input type="hidden" id="stkt_id">
+        <div class="pay-summary-box" id="stkt_detail_box" style="margin-bottom:10px;"></div>
+        <div class="form-group" style="margin-bottom:10px;">
+          <label>Ubah Status Tiket *</label>
+          <select id="stkt_status" class="form-control">
+            <option value="open">Open (Menunggu Penanganan)</option>
+            <option value="in_progress">Diproses Tim</option>
+            <option value="resolved">Selesai (Resolved)</option>
+            <option value="closed">Ditutup (Closed)</option>
+          </select>
+        </div>
+        <div class="form-group" style="margin-bottom:0;">
+          <label>Balasan / Catatan Resmi untuk Pelanggan *</label>
+          <textarea id="stkt_reply" class="form-control" rows="4" required placeholder="Tulis hasil pengecekan NOC, jadwal kunjungan, atau solusi resmi yang akan dibaca pelanggan..."></textarea>
+        </div>
+      </div>
+      <div class="modal-footer">
+        <button type="button" class="btn btn-outline" onclick="closeModal('staffTicketReplyModal')">Batal</button>
+        <button type="submit" class="btn btn-primary">Simpan &amp; Kirim Balasan</button>
+      </div>
+    </form>
+  </div>
+</div>
+
+<!-- Modal: Preview Bukti Transfer -->
+<div class="modal-backdrop no-print" id="proofPreviewModal">
+  <div class="modal-dialog" style="max-width:680px;">
+    <div class="modal-header">
+      <h3 class="card-title" id="proofModalTitle">Bukti Transfer Pelanggan</h3>
+      <button class="btn btn-ghost btn-sm" type="button" onclick="closeModal('proofPreviewModal')">✕</button>
+    </div>
+    <div class="modal-body" id="proofModalBody" style="text-align:center;background:#f8fafc;"></div>
   </div>
 </div>
 
