@@ -1003,7 +1003,36 @@ function applyCustomerStageMove(PDO $pdo, array $row, string $stage, string $bra
     return (string)$cid;
 }
 
-function issueAutoLetterForCustomer(PDO $pdo, int $customerId, ?string $letterType = null): array
+function resolveLetterCreatorSigner(array $user, array $company, array $customer = []): array
+{
+    $userName = trim((string)($user['full_name'] ?? ''));
+    $role = (string)($user['role'] ?? 'sales');
+    $custSales = trim((string)($customer['assigned_sales'] ?? ''));
+
+    if ($userName !== '' && strcasecmp($userName, 'Administrator / Manager') !== 0) {
+        $title = match ($role) {
+            'sales' => 'Corporate Account Executive',
+            'noc' => 'NOC & Field Engineer',
+            'finance' => 'Finance & Billing',
+            'admin' => ($userName === trim((string)($company['director_name'] ?? ''))
+                ? trim((string)($company['director_title'] ?? 'Direktur Utama'))
+                : trim((string)($company['sales_manager_title'] ?? 'Enterprise Sales Manager'))),
+            default => 'Corporate Account Executive',
+        };
+        return ['name' => $userName, 'title' => $title];
+    }
+
+    if ($custSales !== '' && !in_array($custSales, ['Tim Sales Corporate', 'Sales Corporate'], true)) {
+        return ['name' => $custSales, 'title' => 'Corporate Account Executive'];
+    }
+
+    return [
+        'name' => trim((string)($company['sales_manager_name'] ?? 'Tim Corporate Sales')),
+        'title' => trim((string)($company['sales_manager_title'] ?? 'Enterprise Sales Manager')),
+    ];
+}
+
+function issueAutoLetterForCustomer(PDO $pdo, array $user, int $customerId, ?string $letterType = null): array
 {
     $stmtC = $pdo->prepare("SELECT * FROM customers WHERE id = ?");
     $stmtC->execute([$customerId]);
@@ -1030,10 +1059,15 @@ function issueAutoLetterForCustomer(PDO $pdo, int $customerId, ?string $letterTy
     }
 
     $company = $pdo->query("SELECT * FROM company_settings WHERE id = 1")->fetch() ?: [];
+    $signer = resolveLetterCreatorSigner($user, $company, $customer);
+    $createdByName = trim((string)($user['full_name'] ?? '')) ?: $signer['name'];
     $letterDate = date('Y-m-d');
     $validUntil = date('Y-m-d', strtotime('+14 days'));
     $letterNumber = generateLetterNumber($pdo, $letterType, $company['brand_code'] ?? 'VGC', $letterDate);
-    $built = buildProfessionalLetter($letterType, $company, $customer, $package, null, $letterNumber, $letterDate, $validUntil, '');
+    $built = buildProfessionalLetter($letterType, $company, $customer, $package, null, $letterNumber, $letterDate, $validUntil, '', [
+        'creator_name' => $signer['name'],
+        'creator_title' => $signer['title'],
+    ]);
 
     $now = date('Y-m-d H:i:s');
     $pdo->prepare("
@@ -1045,13 +1079,13 @@ function issueAutoLetterForCustomer(PDO $pdo, int $customerId, ?string $letterTy
     ")->execute([
         $customerId, $letterType, $letterNumber, $built['subject'],
         $customer['pic_name'], $customer['pic_title'] ?? '', $customer['company_name'],
-        $letterDate, $validUntil, 'final', $built['html'], json_encode(['auto_issued' => true]),
-        $customer['assigned_sales'] ?: 'Sales Corporate', $now, $now,
+        $letterDate, $validUntil, 'final', $built['html'], json_encode(['auto_issued' => true, 'creator_name' => $signer['name']]),
+        $createdByName, $now, $now,
     ]);
     $letterId = (int)$pdo->lastInsertId();
 
     $pdo->prepare("INSERT INTO activities (customer_id, activity_type, title, description, outcome, created_by) VALUES (?,?,?,?,?,?)")
-        ->execute([$customerId, 'Penawaran', "Terbit Surat Otomatis ({$letterNumber})", $built['subject'], 'Tersimpan di Arsip', $customer['assigned_sales'] ?: 'Sales Corporate']);
+        ->execute([$customerId, 'Penawaran', "Terbit Surat Otomatis ({$letterNumber})", $built['subject'], 'Tersimpan di Arsip', $createdByName]);
 
     return [
         'letter_id' => $letterId,
@@ -1144,6 +1178,16 @@ function handleCustomizeLetter(PDO $pdo, array $user, array $in): void
     }
 
     $company = $pdo->query("SELECT * FROM company_settings WHERE id = 1")->fetch() ?: [];
+    $signer = resolveLetterCreatorSigner($user, $company, $customer);
+    if ($existingLetter && strcasecmp((string)($user['full_name'] ?? ''), 'Administrator / Manager') === 0) {
+        $prevCreator = trim((string)($existingLetter['created_by'] ?? ''));
+        if ($prevCreator !== '' && !in_array($prevCreator, ['Administrator / Manager', 'Sales Corporate', 'Tim Sales Corporate'], true)) {
+            $signer['name'] = $prevCreator;
+        }
+    }
+    $overrides['creator_name'] = $signer['name'];
+    $overrides['creator_title'] = $signer['title'];
+    $createdByName = trim((string)($user['full_name'] ?? '')) ?: $signer['name'];
     $letterDate = trim((string)($in['letter_date'] ?? ($existingLetter['letter_date'] ?? date('Y-m-d'))));
     $validUntil = trim((string)($in['valid_until'] ?? ($existingLetter['valid_until'] ?? date('Y-m-d', strtotime($letterDate . ' +14 days')))));
     $letterNumber = $existingLetter['letter_number'] ?? generateLetterNumber($pdo, $letterType, $company['brand_code'] ?? 'VGC', $letterDate);
@@ -1171,11 +1215,11 @@ function handleCustomizeLetter(PDO $pdo, array $user, array $in): void
             $customerId, $letterType, $letterNumber, $built['subject'],
             $customer['pic_name'], $customer['pic_title'] ?? '', $customer['company_name'],
             $letterDate, $validUntil, 'final', $built['html'], $metaJson,
-            $customer['assigned_sales'] ?: 'Sales Corporate', $now, $now,
+            $createdByName, $now, $now,
         ]);
         $finalId = (int)$pdo->lastInsertId();
         $pdo->prepare("INSERT INTO activities (customer_id, activity_type, title, description, outcome, created_by) VALUES (?,?,?,?,?,?)")
-            ->execute([$customerId, 'Penawaran', "Terbit Surat Custom ({$letterNumber})", $built['subject'], 'Tersimpan di Arsip', $customer['assigned_sales'] ?: 'Sales Corporate']);
+            ->execute([$customerId, 'Penawaran', "Terbit Surat Custom ({$letterNumber})", $built['subject'], 'Tersimpan di Arsip', $createdByName]);
     }
 
     jsonResponse([
@@ -1243,7 +1287,7 @@ function handleAutoIssueLetter(PDO $pdo, array $user, array $in): void
     if ($type !== null && !canIssueLetterType($user['role'], $type)) {
         jsonResponse(['error' => 'Role Anda tidak berhak menerbitkan jenis surat ini.'], 403);
     }
-    $res = issueAutoLetterForCustomer($pdo, $customerId, $type);
+    $res = issueAutoLetterForCustomer($pdo, $user, $customerId, $type);
     jsonResponse(['ok' => true] + $res);
 }
 
@@ -1288,6 +1332,8 @@ function handleIssuePricelist(PDO $pdo, array $user, array $in): void
     }
 
     $company = $pdo->query("SELECT * FROM company_settings WHERE id = 1")->fetch() ?: [];
+    $signer = resolveLetterCreatorSigner($user, $company, $customer);
+    $createdByName = trim((string)($user['full_name'] ?? '')) ?: $signer['name'];
     $letterDate = trim((string)($in['letter_date'] ?? date('Y-m-d')));
     $validUntil = trim((string)($in['valid_until'] ?? date('Y-m-d', strtotime($letterDate . ' +14 days'))));
     $includePpn = !array_key_exists('include_ppn', $in) || !empty($in['include_ppn']);
@@ -1318,6 +1364,8 @@ function handleIssuePricelist(PDO $pdo, array $user, array $in): void
         'otc_est_m' => max(0, (int)($in['otc_est_m'] ?? 150)),
         'show_otc_ppn' => !array_key_exists('show_otc_ppn', $in) || !empty($in['show_otc_ppn']),
         'custom_otc_map' => $customOtcMap,
+        'creator_name' => $signer['name'],
+        'creator_title' => $signer['title'],
     ];
 
     $previewOnly = !empty($in['preview_only']);
@@ -1339,12 +1387,12 @@ function handleIssuePricelist(PDO $pdo, array $user, array $in): void
             $customerId, 'pricelist', $letterNumber, $built['subject'],
             $customer['pic_name'], $customer['pic_title'] ?? '', $customer['company_name'],
             $letterDate, $validUntil, 'final', $built['html'], $metaJson,
-            $customer['assigned_sales'] ?: 'Sales Corporate', $now, $now,
+            $createdByName, $now, $now,
         ]);
         $letterId = (int)$pdo->lastInsertId();
 
         $pdo->prepare("INSERT INTO activities (customer_id, activity_type, title, description, outcome, created_by) VALUES (?,?,?,?,?,?)")
-            ->execute([$customerId, 'Penawaran', "Terbit List Harga ({$letterNumber})", $built['subject'] . ' (' . count($packages) . ' paket)', 'Tersimpan di Arsip', $customer['assigned_sales'] ?: 'Sales Corporate']);
+            ->execute([$customerId, 'Penawaran', "Terbit List Harga ({$letterNumber})", $built['subject'] . ' (' . count($packages) . ' paket)', 'Tersimpan di Arsip', $createdByName]);
 
         jsonResponse([
             'ok' => true,
@@ -1470,7 +1518,7 @@ function handleMoveStage(PDO $pdo, array $user, array $in): void
 
     $letterInfo = null;
     if (!empty($in['auto_letter']) && $stage !== 'batal') {
-        $letterInfo = issueAutoLetterForCustomer($pdo, $id);
+        $letterInfo = issueAutoLetterForCustomer($pdo, $user, $id);
     }
 
     recordAuditLog($pdo, $user, 'move_stage', 'customer', $id, ($row['company_name'] ?? '') . " -> {$stage}");
@@ -1865,7 +1913,11 @@ function handlePreviewLetter(PDO $pdo, array $user, array $in): void
         $letterNumber = generateLetterNumber($pdo, $letterType, $company['brand_code'] ?? 'ISP', $letterDate);
     }
 
-    $built = buildProfessionalLetter($letterType, $company, $customer, $package, $coverage, $letterNumber, $letterDate, $validUntil, $customNotes);
+    $signer = resolveLetterCreatorSigner($user, $company, $customer);
+    $built = buildProfessionalLetter($letterType, $company, $customer, $package, $coverage, $letterNumber, $letterDate, $validUntil, $customNotes, [
+        'creator_name' => $signer['name'],
+        'creator_title' => $signer['title'],
+    ]);
 
     jsonResponse([
         'ok' => true,
@@ -1916,6 +1968,7 @@ function handleSaveLetter(PDO $pdo, array $user, array $in): void
             created_by, created_at, updated_at
         ) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
     ");
+    $createdByName = trim((string)($user['full_name'] ?? '')) ?: ($customer['assigned_sales'] ?: 'Sales Corporate');
     $stmt->execute([
         $customerId,
         $letterType,
@@ -1929,7 +1982,7 @@ function handleSaveLetter(PDO $pdo, array $user, array $in): void
         trim((string)($in['status'] ?? 'final')),
         $contentHtml,
         json_encode($in['metadata'] ?? []),
-        $customer['assigned_sales'] ?: 'Sales Corporate',
+        $createdByName,
         $now,
         $now
     ]);
@@ -1937,7 +1990,7 @@ function handleSaveLetter(PDO $pdo, array $user, array $in): void
 
     $meta = getLetterTypeMeta($letterType);
     $pdo->prepare("INSERT INTO activities (customer_id, activity_type, title, description, outcome, created_by) VALUES (?,?,?,?,?,?)")
-        ->execute([$customerId, 'Penawaran', "Terbit {$meta['label']} ({$letterNumber})", $subject, 'Tersimpan di Arsip Surat', $customer['assigned_sales'] ?: 'Sales Corporate']);
+        ->execute([$customerId, 'Penawaran', "Terbit {$meta['label']} ({$letterNumber})", $subject, 'Tersimpan di Arsip Surat', $createdByName]);
 
     jsonResponse(['ok' => true, 'id' => $letterId, 'letter_number' => $letterNumber]);
 }

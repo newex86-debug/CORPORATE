@@ -128,6 +128,11 @@ function buildProfessionalLetter(
 
     $kopSurat = renderKopSurat($company, $primary, $brandInitials);
     $stampSvg = renderDigitalStamp($company['company_name'], $letterNumber, $primary);
+    $creatorName = trim((string)($overrides['creator_name'] ?? '')) ?: trim((string)($customer['assigned_sales'] ?? ''));
+    if (in_array($creatorName, ['Tim Sales Corporate', 'Sales Corporate'], true)) {
+        $creatorName = '';
+    }
+    $creatorTitle = trim((string)($overrides['creator_title'] ?? '')) ?: ($creatorName !== '' ? 'Corporate Account Executive' : '');
 
     $subject = '';
     $bodyHtml = '';
@@ -139,7 +144,7 @@ function buildProfessionalLetter(
                 : ("Surat Pengantar & Profil Perusahaan Layanan Internet Fiber Optik untuk " . $customer['company_name']);
             $subject = $ovSubject !== '' ? $ovSubject : $defaultIntroSubject;
             $nibTxt = trim((string)($company['nib'] ?? '')) ?: '-';
-            $salesPic = trim((string)($customer['assigned_sales'] ?? '')) ?: (string)($company['sales_manager_name'] ?? 'Tim Corporate Sales');
+            $salesPic = $creatorName ?: (string)($company['sales_manager_name'] ?? 'Tim Corporate Sales');
             $waContact = trim((string)($company['whatsapp'] ?: ($company['phone'] ?? '-')));
             $emailContact = trim((string)($company['email'] ?? '-'));
             $custCity = trim((string)($customer['city'] ?? '')) ?: 'Area Layanan';
@@ -189,7 +194,7 @@ function buildProfessionalLetter(
                     " . ($customNotes ? "<p><strong>Catatan Tambahan:</strong> " . nl2br(e($customNotes)) . "</p>" : "") . "
                     <p>Demikian surat pengantar ini kami sampaikan. Atas perhatian dan kesempatan kerja sama yang diberikan, kami ucapkan terima kasih.</p>
                 </div>
-                " . renderSingleSignature($company, $city, $tglIndo, $stampSvg, false) . "
+                " . renderSingleSignature($company, $city, $tglIndo, $stampSvg, false, $creatorName, $creatorTitle) . "
                 </div>
             ";
             break;
@@ -327,7 +332,7 @@ function buildProfessionalLetter(
                     " . ($customNotes ? "<p><strong>Catatan Tambahan:</strong> " . nl2br(e($customNotes)) . "</p>" : "") . "
                     <p>Untuk menentukan kapasitas paling efisien dan penjadwalan survei teknis gratis di lokasi <strong>{$custCompany}</strong>, tim kami siap berdiskusi lebih lanjut.</p>
                 </div>
-                " . renderSingleSignature($company, $city, $tglIndo, $stampSvg, false) . "
+                " . renderSingleSignature($company, $city, $tglIndo, $stampSvg, false, $creatorName, $creatorTitle) . "
                 </div>
             ";
             break;
@@ -409,7 +414,7 @@ function buildProfessionalLetter(
                     " . ($customNotes ? "<p><strong>Catatan Khusus:</strong> " . nl2br(e($customNotes)) . "</p>" : "") . "
                     <p>Apabila penawaran ini disetujui, Bapak/Ibu dapat menerbitkan Purchase Order (PO) atau menandatangani lembar persetujuan di bawah ini agar tim kami segera menjadwalkan instalasi dan aktivasi.</p>
                 </div>
-                " . renderQuotationApprovalSignature($company, $custCompany, $picName, $city, $tglIndo, $stampSvg) . "
+                " . renderQuotationApprovalSignature($company, $custCompany, $picName, $city, $tglIndo, $stampSvg, $creatorName, $creatorTitle) . "
             ";
             break;
 
@@ -441,7 +446,7 @@ function buildProfessionalLetter(
                     " . ($customNotes ? "<p><strong>Catatan Koordinasi:</strong> " . nl2br(e($customNotes)) . "</p>" : "") . "
                     <p>Mohon kiranya Bapak/Ibu berkenan memberikan izin akses kepada tim kami pada jadwal tersebut. Atas bantuan dan kerja samanya kami ucapkan terima kasih.</p>
                 </div>
-                " . renderSingleSignature($company, $city, $tglIndo, $stampSvg, false) . "
+                " . renderSingleSignature($company, $city, $tglIndo, $stampSvg, false, $creatorName, $creatorTitle) . "
             ";
             break;
 
@@ -472,7 +477,7 @@ function buildProfessionalLetter(
                     " . ($customNotes ? "<p><strong>Rekomendasi Tambahan:</strong> " . nl2br(e($customNotes)) . "</p>" : "") . "
                     <p>Dengan dinyatakannya lokasi <strong>{$custCompany}</strong> memenuhi syarat kelayakan teknis, proses dapat dilanjutkan ke tahap penerbitan Penawaran Harga Final dan Perjanjian Kerja Sama (PKS).</p>
                 </div>
-                " . renderSingleSignature($company, $city, $tglIndo, $stampSvg, false) . "
+                " . renderSingleSignature($company, $city, $tglIndo, $stampSvg, false, $creatorName, $creatorTitle) . "
             ";
             break;
 
@@ -555,7 +560,7 @@ function buildProfessionalLetter(
                     </div>
                     " . ($customNotes ? "<p><strong>Instruksi Khusus:</strong> " . nl2br(e($customNotes)) . "</p>" : "") . "
                 </div>
-                " . renderSingleSignature($company, $city, $tglIndo, $stampSvg, false) . "
+                " . renderSingleSignature($company, $city, $tglIndo, $stampSvg, false, $creatorName, $creatorTitle) . "
             ";
             break;
 
@@ -687,7 +692,7 @@ function buildProfessionalLetter(
                     " . ($customNotes ? "<p><strong>Catatan:</strong> " . nl2br(e($customNotes)) . "</p>" : "") . "
                     <p>Mohon mencantumkan nomor invoice <strong>" . e($letterNumber) . "</strong> pada berita transfer dan mengirimkan bukti pembayaran ke email <strong>" . e($company['email']) . "</strong>. Terima kasih atas kepercayaan Anda.</p>
                 </div>
-                " . renderSingleSignature($company, $city, $tglIndo, $stampSvg, false) . "
+                " . renderSingleSignature($company, $city, $tglIndo, $stampSvg, false, $creatorName, $creatorTitle) . "
             ";
             break;
 
@@ -695,7 +700,7 @@ function buildProfessionalLetter(
             $subject = $ovSubject !== '' ? $ovSubject : ("Surat Resmi - " . $customer['company_name']);
             $bodyHtml = renderLetterHeaderBlock($letterNumber, '-', $subject, $city, $tglIndo, $picName, $picTitle, $custCompany, $custAddr)
                 . "<div class=\"doc-body\"><p>" . nl2br(e($customNotes ?: 'Surat korespondensi resmi.')) . "</p></div>"
-                . renderSingleSignature($company, $city, $tglIndo, $stampSvg, false);
+                . renderSingleSignature($company, $city, $tglIndo, $stampSvg, false, $creatorName, $creatorTitle);
     }
 
     $footerHtml = renderViruzsFooter($company, $primary);
@@ -966,10 +971,14 @@ function renderDigitalStamp(string $companyName, string $letterNumber, string $p
     ";
 }
 
-function renderSingleSignature(array $company, string $city, string $tglIndo, string $stampSvg, bool $useDirector): string
+function renderSingleSignature(array $company, string $city, string $tglIndo, string $stampSvg, bool $useDirector, string $overrideName = '', string $overrideTitle = ''): string
 {
-    $signerName = $useDirector ? e($company['director_name']) : e($company['sales_manager_name']);
-    $signerTitle = $useDirector ? e($company['director_title']) : e($company['sales_manager_title']);
+    $signerName = $useDirector
+        ? e($company['director_name'])
+        : e($overrideName !== '' ? $overrideName : $company['sales_manager_name']);
+    $signerTitle = $useDirector
+        ? e($company['director_title'])
+        : e($overrideTitle !== '' ? $overrideTitle : $company['sales_manager_title']);
     return "
     <div class=\"doc-sig-single\">
         <div class=\"doc-sig-box\">
@@ -986,17 +995,19 @@ function renderSingleSignature(array $company, string $city, string $tglIndo, st
     ";
 }
 
-function renderQuotationApprovalSignature(array $company, string $custCompany, string $picName, string $city, string $tglIndo, string $stampSvg): string
+function renderQuotationApprovalSignature(array $company, string $custCompany, string $picName, string $city, string $tglIndo, string $stampSvg, string $overrideName = '', string $overrideTitle = ''): string
 {
     $approvalYear = date('Y');
+    $signerName = e($overrideName !== '' ? $overrideName : $company['sales_manager_name']);
+    $signerTitle = e($overrideTitle !== '' ? $overrideTitle : $company['sales_manager_title']);
     return "
     <div class=\"doc-sig-dual\">
         <div class=\"doc-sig-box\">
             <div>Hormat kami,</div>
             <div><strong>" . e($company['legal_name']) . "</strong></div>
             <div class=\"doc-sig-space\">{$stampSvg}</div>
-            <div class=\"doc-sig-name\">" . e($company['sales_manager_name']) . "</div>
-            <div class=\"doc-sig-title\">" . e($company['sales_manager_title']) . "</div>
+            <div class=\"doc-sig-name\">{$signerName}</div>
+            <div class=\"doc-sig-title\">{$signerTitle}</div>
         </div>
         <div class=\"doc-sig-box\">
             <div>Menyetujui Penawaran Ini,</div>
@@ -1214,7 +1225,7 @@ function buildBillingInvoiceHtml(array $company, array $customer, array $invoice
             {$paymentHistoryHtml}
             {$notesHtml}
         </div>
-        " . renderSingleSignature($company, $city, $tglIndo, $stampSvg, false) . "
+        " . renderSingleSignature($company, $city, $tglIndo, $stampSvg, false, trim((string)($invoice['created_by'] ?? '')), trim((string)($invoice['created_by'] ?? '')) !== '' ? 'Finance & Billing' : '') . "
     ";
 
     $footerHtml = renderViruzsFooter($company, $primary);
