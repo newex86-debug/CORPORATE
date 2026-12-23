@@ -44,51 +44,61 @@ $jsVer = @filemtime(__DIR__ . '/assets/js/app.js') ?: time();
             <div class="brand-badge"><?= $brandCode ?></div>
             <div>
               <div class="brand-title"><?= $brandName ?></div>
-              <div class="brand-sub">B2B ISP Sales &amp; Activation</div>
+              <div class="brand-sub">Enterprise Connectivity</div>
             </div>
           <?php endif; ?>
         </div>
-        <span class="login-badge-pill">🔐 Multi-Role RBAC</span>
+        <span class="login-badge-pill">
+          <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><rect x="3" y="11" width="18" height="11" rx="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg>
+          Akses Terenkripsi
+        </span>
       </div>
 
       <div class="login-showcase-mid">
-        <div class="login-eyebrow">ENTERPRISE B2B ISP PLATFORM</div>
-        <h1 class="login-hero-title">Sistem Terpadu Akuisisi, Aktivasi &amp; Penagihan Korporat</h1>
-        <p class="login-hero-sub">Kelola seluruh siklus pelanggan B2B dari penjajakan wilayah hingga pelaporan keuangan dalam satu portal aman.</p>
+        <div class="login-eyebrow"><?= htmlspecialchars((string)($settings['legal_name'] ?? 'PT VIRUZS GLOBAL CONNECTION'), ENT_QUOTES, 'UTF-8') ?></div>
+        <h1 class="login-hero-title">Portal Layanan &amp; Operasional Konektivitas Fiber Optik</h1>
+        <p class="login-hero-sub">Satu pintu resmi bagi pelanggan korporat dan tim internal untuk memantau layanan, dokumen kerja sama, serta administrasi penagihan.</p>
 
         <div class="login-feature-list">
           <div class="login-feature-item">
-            <span class="login-feature-ico">📡</span>
+            <span class="login-feature-ico" aria-hidden="true">
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M5 12.55a11 11 0 0 1 14.08 0"/><path d="M1.42 9a16 16 0 0 1 21.16 0"/><path d="M8.53 16.11a6 6 0 0 1 6.95 0"/><line x1="12" y1="20" x2="12.01" y2="20"/></svg>
+            </span>
             <div>
-              <strong>Pencarian &amp; Survei Fiber Optik</strong>
-              <span>Kalkulator bandwidth, koordinat GPS, dan penjadwalan survei NOC.</span>
+              <strong>Aktivasi &amp; Kesiapan Jaringan</strong>
+              <span>Pemantauan progres survei lokasi, instalasi fiber optik, hingga status aktivasi layanan.</span>
             </div>
           </div>
           <div class="login-feature-item">
-            <span class="login-feature-ico">📄</span>
+            <span class="login-feature-ico" aria-hidden="true">
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="8" y1="13" x2="16" y2="13"/><line x1="8" y1="17" x2="14" y2="17"/></svg>
+            </span>
             <div>
-              <strong>Surat Resmi Kop VIRUZS A4</strong>
-              <span>Surat Pengantar &amp; Profil, List Harga, SPH, PKS, SPK Aktivasi &amp; BAST.</span>
+              <strong>Dokumen &amp; Kontrak Resmi</strong>
+              <span>Akses terpusat untuk surat pengantar, daftar harga, penawaran, PKS, dan BAST terverifikasi.</span>
             </div>
           </div>
           <div class="login-feature-item">
-            <span class="login-feature-ico">🧾</span>
+            <span class="login-feature-ico" aria-hidden="true">
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/><polyline points="9 12 11 14 15 10"/></svg>
+            </span>
             <div>
-              <strong>Invoice PPN 11% &amp; Laba Rugi</strong>
-              <span>Penagihan bulanan massal, pelacakan piutang, dan portal klien.</span>
+              <strong>Administrasi Tagihan &amp; Dukungan 24/7</strong>
+              <span>Pengelolaan invoice resmi, riwayat pembayaran, serta dukungan teknis NOC sepanjang waktu.</span>
             </div>
           </div>
         </div>
       </div>
 
       <div class="login-showcase-foot">
-        <span><?= htmlspecialchars((string)($settings['legal_name'] ?? 'PT VIRUZS GLOBAL CONNECTION'), ENT_QUOTES, 'UTF-8') ?></span>
-        <span>v2.0 • Terenkripsi Sesi</span>
+        <span>Enterprise Fiber &amp; Dedicated Internet</span>
+        <span>NOC 24/7 &bull; SSL Secured</span>
       </div>
     </aside>
 
     <form id="loginForm" class="login-form-panel" onsubmit="submitLoginForm(event)">
       <div class="login-form-head">
+        <span class="login-portal-tag">Portal Karyawan &amp; Pelanggan</span>
         <h2>Masuk ke Akun Anda</h2>
       </div>
 
@@ -100,7 +110,7 @@ $jsVer = @filemtime(__DIR__ . '/assets/js/app.js') ?: time();
           <span class="login-input-ico" aria-hidden="true">
             <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"/><circle cx="12" cy="7" r="4"/></svg>
           </span>
-          <input type="text" id="login_username" class="form-control login-input" autocomplete="username" required placeholder="Masukkan username Anda">
+          <input type="text" id="login_username" class="form-control login-input" autocomplete="username" required placeholder="Masukkan username akun Anda">
         </div>
       </div>
 
@@ -110,15 +120,21 @@ $jsVer = @filemtime(__DIR__ . '/assets/js/app.js') ?: time();
           <span class="login-input-ico" aria-hidden="true">
             <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="11" width="18" height="11" rx="2" ry="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg>
           </span>
-          <input type="password" id="login_password" class="form-control login-input login-input-pw" autocomplete="current-password" required placeholder="Masukkan password Anda">
-          <button type="button" class="login-pw-toggle" id="btnToggleLoginPw" onclick="toggleLoginPasswordVisibility()" title="Tampilkan / Sembunyikan Password" aria-label="Tampilkan atau sembunyikan password">👁</button>
+          <input type="password" id="login_password" class="form-control login-input login-input-pw" autocomplete="current-password" required placeholder="Masukkan kata sandi Anda">
+          <button type="button" class="login-pw-toggle" id="btnToggleLoginPw" onclick="toggleLoginPasswordVisibility()" title="Tampilkan / Sembunyikan Password" aria-label="Tampilkan atau sembunyikan password">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/><circle cx="12" cy="12" r="3"/></svg>
+          </button>
         </div>
       </div>
 
       <button type="submit" class="btn btn-primary login-submit-btn" id="btnLoginSubmit">
-        <span>Masuk Sekarang</span>
+        <span>Masuk ke Portal</span>
         <span aria-hidden="true">→</span>
       </button>
+
+      <div class="login-help-note">
+        Butuh bantuan akses atau aktivasi akun portal? Hubungi <strong>Account Manager</strong> atau <strong>NOC Helpdesk</strong> kami.
+      </div>
 
       <?php if (!$hideDemoLogin): ?>
       <div class="login-demo-box">
