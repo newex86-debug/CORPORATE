@@ -794,9 +794,10 @@ function renderKopSurat(array $company, string $primary, string $initials): stri
     }
 
     if ($isViruzs) {
+        $logoVer = (int)(@filemtime(__DIR__ . '/../assets/img/viruzs-logo.png') ?: time());
         $brandHtml = "
         <div class=\"doc-viruzs-brand doc-viruzs-brand-official\">
-            <img src=\"assets/img/viruzs-logo.png\" alt=\"{$legal}\" class=\"doc-viruzs-logo-img\" />
+            <img src=\"assets/img/viruzs-logo.png?v={$logoVer}\" alt=\"{$legal}\" class=\"doc-viruzs-logo-img\" />
         </div>";
     } else {
         $brandHtml = "

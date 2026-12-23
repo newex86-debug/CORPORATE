@@ -1397,6 +1397,7 @@ $jsVer = @filemtime(__DIR__ . '/assets/js/app.js') ?: time();
 <!-- Toast Container -->
 <div class="toast-container no-print" id="toastContainer"></div>
 
+<script>window.__LETTER_LOGO_VER = <?= (int)(@filemtime(__DIR__ . '/assets/img/viruzs-logo.png') ?: time()) ?>;</script>
 <script src="assets/js/app.js?v=<?= $jsVer ?>"></script>
 </body>
 </html>

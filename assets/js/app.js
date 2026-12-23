@@ -3463,7 +3463,7 @@ async function refreshStudioPreview() {
     const numEl = document.getElementById('stPreviewNumber');
     const subEl = document.getElementById('stPreviewSubject');
     if (host) {
-      host.innerHTML = res.html;
+      host.innerHTML = bustLetterAssetUrls(res.html);
       const sheet = host.querySelector('.doc-sheet');
       if (sheet && s.editable) sheet.setAttribute('contenteditable', 'true');
     }
@@ -3538,6 +3538,13 @@ function printStudioLetter() {
 }
 window.printStudioLetter = printStudioLetter;
 
+function bustLetterAssetUrls(html) {
+  const raw = String(html || '');
+  const v = window.__LETTER_LOGO_VER || '';
+  if (!v || !raw.includes('viruzs-logo.png')) return raw;
+  return raw.replace(/assets\/img\/viruzs-logo\.png(\?v=[^"'\s>]*)?/g, `assets/img/viruzs-logo.png?v=${v}`);
+}
+
 function inlineStationeryImagesForExport(rawHtml) {
   const wrap = document.createElement('div');
   wrap.innerHTML = rawHtml;
@@ -3555,7 +3562,7 @@ function inlineStationeryImagesForExport(rawHtml) {
         c.width = loaded.naturalWidth;
         c.height = loaded.naturalHeight;
         c.getContext('2d').drawImage(loaded, 0, 0);
-        const mime = src.toLowerCase().endsWith('.jpg') ? 'image/jpeg' : 'image/png';
+        const mime = src.toLowerCase().split('?')[0].endsWith('.jpg') ? 'image/jpeg' : 'image/png';
         img.setAttribute('src', c.toDataURL(mime, 0.92));
         return;
       } catch (e) {
@@ -3719,7 +3726,7 @@ function openArchivedLetter(letterId) {
   showBtn('lpBtnWa', !isCustPortal);
   showBtn('lpBtnEmail', !isCustPortal);
   showBtn('lpBtnDelete', canDelLetter);
-  document.getElementById('lpContent').innerHTML = l.content_html;
+  document.getElementById('lpContent').innerHTML = bustLetterAssetUrls(l.content_html);
   const saveBtn = document.getElementById('lpBtnSaveEdit');
   const editBtn = document.getElementById('lpBtnEditToggle');
   if (saveBtn) saveBtn.style.display = 'none';
@@ -3743,7 +3750,7 @@ function openPreviewDocumentDirect({ letterNumber, subject, recipientCompany, ht
     editBtn.style.display = 'inline-flex';
     editBtn.textContent = 'Edit Teks';
   }
-  document.getElementById('lpContent').innerHTML = html || '';
+  document.getElementById('lpContent').innerHTML = bustLetterAssetUrls(html || '');
   openModal('letterPreviewModal');
 }
 
