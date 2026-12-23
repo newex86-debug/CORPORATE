@@ -1273,7 +1273,7 @@ function renderPricelistPage(root) {
       </div>
       <div class="finder-hero-actions">
         <button type="button" class="btn btn-hero-glass" onclick="switchView('packages')">Kelola Paket →</button>
-        <button type="button" class="btn btn-hero-accent" onclick="refreshPricelistPagePreview()">🔄 Muat Pratinjau</button>
+        <button type="button" class="btn btn-hero-accent" id="plpHeroPreviewBtn" onclick="refreshPricelistPagePreview({ openModal: true })">🔄 Muat Pratinjau</button>
         <button type="button" class="btn btn-hero-white" onclick="submitPricelistPage()">📄 Terbitkan Resmi</button>
       </div>
     </div>
@@ -1432,7 +1432,7 @@ function renderPricelistPage(root) {
             </div>
 
             <div style="display:flex;gap:8px;flex-wrap:wrap;">
-              <button type="button" class="btn btn-outline" onclick="refreshPricelistPagePreview()">🔄 Refresh Pratinjau</button>
+              <button type="button" class="btn btn-outline" onclick="refreshPricelistPagePreview({ scrollToPreview: true })">🔄 Refresh Pratinjau</button>
               <button type="submit" class="btn btn-primary" style="flex:1;">📄 Terbitkan &amp; Cetak List Harga</button>
             </div>
           </form>
@@ -1440,7 +1440,7 @@ function renderPricelistPage(root) {
       </div>
 
       <div style="display:flex;flex-direction:column;gap:14px;">
-        <div class="card">
+        <div class="card" id="plpPreviewCard">
           <div class="card-header" style="flex-wrap:wrap;gap:8px;">
             <div>
               <h3 class="card-title">Pratinjau Dokumen List Harga + OTC (A4)</h3>
@@ -1584,14 +1584,24 @@ function selectPricelistPagePreset(mode) {
 }
 window.selectPricelistPagePreset = selectPricelistPagePreset;
 
-async function refreshPricelistPagePreview() {
+async function refreshPricelistPagePreview(opts = {}) {
   initPricelistPageState();
   const pl = state.pricelistPage;
   const host = document.getElementById('plpPreviewHost');
+  const openModal = Boolean(opts && opts.openModal);
+  const scrollToPreview = Boolean(opts && opts.scrollToPreview);
   if (!pl.selectedPkgIds.length) {
     pl.previewHtml = '<div style="padding:36px;color:#b91c1c;font-size:13px;font-weight:600;">Pilih minimal 1 paket internet di sebelah kiri untuk menampilkan pratinjau List Harga.</div>';
     if (host) host.innerHTML = pl.previewHtml;
+    if (openModal || scrollToPreview) {
+      toast('Pilih minimal 1 paket internet di tabel terlebih dahulu.', 'error');
+    }
     return;
+  }
+  const heroBtn = document.getElementById('plpHeroPreviewBtn');
+  if (openModal && heroBtn) {
+    heroBtn.disabled = true;
+    heroBtn.textContent = '⏳ Memuat Pratinjau...';
   }
   try {
     const res = await api('issue_pricelist', {
@@ -1614,15 +1624,35 @@ async function refreshPricelistPagePreview() {
       recipient_name: pl.manualPic,
       preview_only: true,
     });
-    pl.previewHtml = res.html || '';
+    pl.previewHtml = bustLetterAssetUrls(res.html || '');
     pl.previewNumber = res.letter_number || '';
     pl.previewSubject = res.subject || pl.subject;
     pl.previewRecipientCompany = res.recipient_company || '';
     if (host) host.innerHTML = pl.previewHtml;
     const meta = document.getElementById('plpPreviewMeta');
     if (meta) meta.textContent = pl.previewSubject;
+    if (openModal) {
+      openPreviewDocumentDirect({
+        letterNumber: pl.previewNumber || 'Pratinjau Rate Card',
+        subject: pl.previewSubject,
+        recipientCompany: pl.previewRecipientCompany || pl.manualCompany || 'Calon Pelanggan',
+        html: pl.previewHtml,
+      });
+      toast('Pratinjau A4 List Harga siap dicetak!', 'success');
+    } else if (scrollToPreview) {
+      document.getElementById('plpPreviewCard')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+      toast('Pratinjau dokumen List Harga diperbarui!', 'success');
+    }
   } catch (err) {
     if (host) host.innerHTML = `<div style="padding:24px;color:#b91c1c;">${esc(err.message)}</div>`;
+    if (openModal || scrollToPreview) {
+      toast(err.message || 'Gagal memuat pratinjau List Harga.', 'error');
+    }
+  } finally {
+    if (openModal && heroBtn) {
+      heroBtn.disabled = false;
+      heroBtn.textContent = '🔄 Muat Pratinjau';
+    }
   }
 }
 window.refreshPricelistPagePreview = refreshPricelistPagePreview;
