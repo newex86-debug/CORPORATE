@@ -126,9 +126,9 @@ function canIssueLetterType(string $role, string $letterType): bool
 {
     return match ($role) {
         'admin' => true,
-        'sales' => in_array($letterType, ['intro', 'pricelist', 'survey_request', 'quotation', 'pks'], true),
-        'noc' => in_array($letterType, ['survey_request', 'survey_result', 'spk_activation', 'bast'], true),
-        'finance' => in_array($letterType, ['invoice', 'pricelist', 'pks'], true),
+        'sales' => in_array($letterType, ['intro', 'pricelist', 'survey_request', 'quotation', 'pks', 'service_change'], true),
+        'noc' => in_array($letterType, ['survey_request', 'survey_result', 'spk_activation', 'bast', 'service_change'], true),
+        'finance' => in_array($letterType, ['invoice', 'pricelist', 'pks', 'service_change'], true),
         default => false,
     };
 }

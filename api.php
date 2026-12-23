@@ -359,6 +359,13 @@ try {
             handlePortalSubmitPo($pdo, $u, readJsonInput());
             break;
 
+        case 'issue_service_change_letter':
+            if ($method !== 'POST') jsonResponse(['error' => 'Method not allowed'], 405);
+            $u = requireAuth($pdo);
+            requireRole($u, ['admin', 'sales', 'noc', 'finance'], 'Role Anda tidak berhak menerbitkan surat perubahan paket.');
+            handleIssueServiceChangeLetter($pdo, $u, readJsonInput());
+            break;
+
         case 'change_own_password':
             if ($method !== 'POST') jsonResponse(['error' => 'Method not allowed'], 405);
             $u = requireAuth($pdo);
@@ -658,7 +665,7 @@ function handleBootstrap(PDO $pdo, array $user): void
     $activities = $stmtAct->fetchAll();
 
     $letterExtraWhere = $role === 'pelanggan'
-        ? " AND l.letter_type IN ('intro', 'pricelist', 'quotation', 'survey_result', 'pks', 'bast', 'invoice')"
+        ? " AND l.letter_type IN ('intro', 'pricelist', 'quotation', 'survey_result', 'pks', 'bast', 'invoice', 'service_change')"
         : "";
     $stmtLet = $pdo->prepare("
         SELECT l.*, c.segment, c.pic_phone, c.pic_email, c.lead_code
@@ -867,9 +874,8 @@ function handleSaveCustomer(PDO $pdo, array $user, array $in): void
     $bw = (int)($in['bandwidth_need_mbps'] ?? 100);
     $mrc = (float)($in['estimated_mrc'] ?? 0);
     $otc = (float)($in['estimated_otc'] ?? 0);
-    $installMode = in_array((string)($in['install_otc_mode'] ?? 'flat'), ['flat', 'per_meter'], true)
-        ? (string)$in['install_otc_mode']
-        : 'flat';
+    $installModeRaw = (string)($in['install_otc_mode'] ?? 'flat');
+    $installMode = in_array($installModeRaw, ['flat', 'per_meter'], true) ? $installModeRaw : 'flat';
     $installCableM = max(0, (int)($in['install_cable_m'] ?? 0));
     $installRatePerM = max(0, (float)($in['install_rate_per_m'] ?? 0));
     $installFreeM = max(0, (int)($in['install_free_m'] ?? 0));
@@ -1233,13 +1239,27 @@ function extractLetterOverrides(array $in): array
     } elseif (is_string($bulletsRaw) && trim($bulletsRaw) !== '') {
         $bullets = array_values(array_filter(array_map('trim', preg_split('/\r\n|\r|\n/', $bulletsRaw)), fn($v) => $v !== ''));
     }
-    return [
+    $out = [
         'subject' => trim((string)($in['subject'] ?? '')),
         'highlight_title' => trim((string)($in['highlight_title'] ?? '')),
         'intro_paragraph' => trim((string)($in['intro_paragraph'] ?? '')),
         'bullets' => $bullets,
         'custom_notes' => trim((string)($in['custom_notes'] ?? '')),
     ];
+    $scKeys = [
+        'change_mode', 'old_package_name', 'old_bandwidth_mbps', 'old_mrc_base',
+        'old_discount_percent', 'old_sla', 'old_ratio', 'old_contract_months',
+        'new_package_id', 'new_package_name', 'new_bandwidth_mbps', 'new_mrc_base',
+        'new_discount_percent', 'new_sla', 'new_ratio', 'new_contract_months',
+        'effective_date', 'next_cycle_date', 'prorate_enabled', 'prorate_days',
+        'migration_fee', 'change_reason', 'penalty_waived',
+    ];
+    foreach ($scKeys as $k) {
+        if (array_key_exists($k, $in)) {
+            $out[$k] = $in[$k];
+        }
+    }
+    return $out;
 }
 
 function saveSegmentLetterPreset(PDO $pdo, string $segment, array $overrides, string $customerName): void
@@ -1293,6 +1313,23 @@ function handleCustomizeLetter(PDO $pdo, array $user, array $in): void
     }
 
     $overrides = extractLetterOverrides($in);
+    if ($existingLetter && !empty($existingLetter['metadata_json'])) {
+        $prevMeta = json_decode((string)$existingLetter['metadata_json'], true);
+        if (is_array($prevMeta['overrides'] ?? null)) {
+            foreach ($prevMeta['overrides'] as $k => $v) {
+                if (!array_key_exists($k, $overrides) || $overrides[$k] === '' || $overrides[$k] === null) {
+                    $overrides[$k] = $v;
+                }
+            }
+        }
+    }
+    if (!empty($overrides['new_package_id'])) {
+        $stNp = $pdo->prepare("SELECT * FROM service_packages WHERE id = ?");
+        $stNp->execute([(int)$overrides['new_package_id']]);
+        if ($np = $stNp->fetch()) {
+            $overrides['new_package'] = $np;
+        }
+    }
     if (!empty($in['save_segment_default'])) {
         requireRole($user, ['admin'], 'Hanya Admin yang dapat mengubah default template segmen.');
         $targetSeg = trim((string)($in['segment'] ?? ($customer['segment'] ?? 'Perusahaan Swasta')));
@@ -2043,10 +2080,17 @@ function handlePreviewLetter(PDO $pdo, array $user, array $in): void
     }
 
     $signer = resolveLetterCreatorSigner($user, $company, $customer);
-    $built = buildProfessionalLetter($letterType, $company, $customer, $package, $coverage, $letterNumber, $letterDate, $validUntil, $customNotes, [
-        'creator_name' => $signer['name'],
-        'creator_title' => $signer['title'],
-    ]);
+    $overrides = extractLetterOverrides($in);
+    $overrides['creator_name'] = $signer['name'];
+    $overrides['creator_title'] = $signer['title'];
+    if (!empty($overrides['new_package_id'])) {
+        $stNp = $pdo->prepare("SELECT * FROM service_packages WHERE id = ?");
+        $stNp->execute([(int)$overrides['new_package_id']]);
+        if ($np = $stNp->fetch()) {
+            $overrides['new_package'] = $np;
+        }
+    }
+    $built = buildProfessionalLetter($letterType, $company, $customer, $package, $coverage, $letterNumber, $letterDate, $validUntil, $customNotes, $overrides);
 
     jsonResponse([
         'ok' => true,
@@ -3341,4 +3385,120 @@ function handleChangeOwnPassword(PDO $pdo, array $user, array $in): void
         ->execute([password_hash($newPw, PASSWORD_DEFAULT), date('Y-m-d H:i:s'), (int)$user['id']]);
     recordAuditLog($pdo, $user, 'change_own_password', 'user', (int)$user['id'], 'Mengubah kata sandi akun sendiri');
     jsonResponse(['ok' => true, 'message' => 'Password berhasil diperbarui!']);
+}
+
+function handleIssueServiceChangeLetter(PDO $pdo, array $user, array $in): void
+{
+    $customerId = (int)($in['customer_id'] ?? 0);
+    $customer = assertCustomerAccess($pdo, $user, $customerId);
+    if (!canIssueLetterType($user['role'], 'service_change')) {
+        jsonResponse(['error' => 'Role Anda tidak berhak menerbitkan surat perubahan paket.'], 403);
+    }
+
+    $applyToCustomer = !empty($in['apply_to_customer']);
+    if ($applyToCustomer && !in_array($user['role'], ['admin', 'sales', 'noc'], true)) {
+        jsonResponse(['error' => 'Hanya Admin, Sales, atau NOC yang dapat mengubah profil paket pelanggan secara langsung.'], 403);
+    }
+
+    $oldPkg = null;
+    if (!empty($customer['package_id'])) {
+        $stOp = $pdo->prepare("SELECT * FROM service_packages WHERE id = ?");
+        $stOp->execute([(int)$customer['package_id']]);
+        $oldPkg = $stOp->fetch() ?: null;
+    }
+
+    $newPkgId = !empty($in['new_package_id']) ? (int)$in['new_package_id'] : null;
+    $newPkg = null;
+    if ($newPkgId) {
+        $stNp = $pdo->prepare("SELECT * FROM service_packages WHERE id = ?");
+        $stNp->execute([$newPkgId]);
+        $newPkg = $stNp->fetch() ?: null;
+        if (!$newPkg) {
+            jsonResponse(['error' => 'Paket layanan baru tidak ditemukan.'], 422);
+        }
+    }
+
+    $overrides = extractLetterOverrides($in);
+    if ($newPkg) {
+        $overrides['new_package'] = $newPkg;
+    }
+    $letterDate = trim((string)($in['letter_date'] ?? date('Y-m-d')));
+    if (!preg_match('/^\d{4}-\d{2}-\d{2}$/', $letterDate)) {
+        $letterDate = date('Y-m-d');
+    }
+    $validUntil = trim((string)($in['valid_until'] ?? date('Y-m-d', strtotime($letterDate . ' +14 days'))));
+
+    $sc = buildServiceChangeBreakdown($customer, $oldPkg, $newPkg, $overrides, $letterDate);
+    if ($sc['new_bandwidth_mbps'] <= 0) {
+        jsonResponse(['error' => 'Bandwidth paket baru wajib lebih dari 0 Mbps.'], 422);
+    }
+
+    $company = $pdo->query("SELECT * FROM company_settings WHERE id = 1")->fetch() ?: [];
+    $signer = resolveLetterCreatorSigner($user, $company, $customer);
+    $overrides['creator_name'] = $signer['name'];
+    $overrides['creator_title'] = $signer['title'];
+    $createdByName = trim((string)($user['full_name'] ?? '')) ?: $signer['name'];
+    $letterNumber = generateLetterNumber($pdo, 'service_change', $company['brand_code'] ?? 'VGC', $letterDate);
+
+    $built = buildProfessionalLetter('service_change', $company, $customer, $oldPkg, null, $letterNumber, $letterDate, $validUntil, $overrides['custom_notes'], $overrides);
+    $metaPayload = $overrides;
+    unset($metaPayload['new_package']);
+    $metaJson = json_encode(['service_change' => $sc, 'overrides' => $metaPayload], JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
+    $now = date('Y-m-d H:i:s');
+
+    $pdo->beginTransaction();
+    try {
+        $pdo->prepare("
+            INSERT INTO letters (
+                customer_id, letter_type, letter_number, subject, recipient_name, recipient_title,
+                recipient_company, letter_date, valid_until, status, content_html, metadata_json,
+                created_by, created_at, updated_at
+            ) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
+        ")->execute([
+            $customerId, 'service_change', $letterNumber, $built['subject'],
+            $customer['pic_name'], $customer['pic_title'] ?? '', $customer['company_name'],
+            $letterDate, $validUntil, 'final', $built['html'], $metaJson,
+            $createdByName, $now, $now,
+        ]);
+        $letterId = (int)$pdo->lastInsertId();
+
+        $modeLabel = $sc['mode'] === 'upgrade' ? 'Upgrade' : ($sc['mode'] === 'downgrade' ? 'Downgrade' : 'Perubahan');
+        $desc = "{$modeLabel}: {$sc['old_package_name']} ({$sc['old_bandwidth_mbps']} Mbps) -> {$sc['new_package_name']} ({$sc['new_bandwidth_mbps']} Mbps), efektif " . formatTanggalIndo($sc['effective_date']);
+        $pdo->prepare("INSERT INTO activities (customer_id, activity_type, title, description, outcome, created_by) VALUES (?,?,?,?,?,?)")
+            ->execute([$customerId, 'Penawaran', "Terbit Surat {$modeLabel} ({$letterNumber})", $desc, $applyToCustomer ? 'Profil Paket Diperbarui' : 'Menunggu Persetujuan Klien', $createdByName]);
+
+        if ($applyToCustomer) {
+            $pdo->prepare("
+                UPDATE customers SET
+                    package_id = ?, bandwidth_need_mbps = ?, estimated_mrc = ?,
+                    discount_percent = ?, contract_months = ?, updated_at = ?
+                WHERE id = ?
+            ")->execute([
+                $newPkgId ?: $customer['package_id'],
+                $sc['new_bandwidth_mbps'],
+                $sc['new_mrc_base'],
+                $sc['new_discount_percent'],
+                $sc['new_contract_months'],
+                $now,
+                $customerId,
+            ]);
+        }
+        $pdo->commit();
+    } catch (Throwable $e) {
+        if ($pdo->inTransaction()) {
+            $pdo->rollBack();
+        }
+        throw $e;
+    }
+
+    recordAuditLog($pdo, $user, 'issue_service_change', 'letter', $letterId, "Surat {$modeLabel} {$letterNumber} u/ {$customer['company_name']} ({$sc['old_bandwidth_mbps']}->{$sc['new_bandwidth_mbps']} Mbps)");
+    jsonResponse([
+        'ok' => true,
+        'letter_id' => $letterId,
+        'letter_number' => $letterNumber,
+        'subject' => $built['subject'],
+        'applied' => $applyToCustomer,
+        'breakdown' => $sc,
+        'message' => "Surat {$modeLabel} Paket berhasil diterbitkan ({$letterNumber}).",
+    ]);
 }

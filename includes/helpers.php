@@ -132,6 +132,7 @@ function getLetterTypeMeta(string $letterType): array
         'spk_activation' => ['code' => 'SPK-AKT', 'label' => 'Surat Perintah Kerja Aktivasi'],
         'bast' => ['code' => 'BAST', 'label' => 'Berita Acara Serah Terima & Aktivasi'],
         'invoice' => ['code' => 'INV', 'label' => 'Proforma Invoice / Tagihan Awal'],
+        'service_change' => ['code' => 'ADD-UBH', 'label' => 'Surat Perubahan Paket (Upgrade / Downgrade)'],
     ];
     return $map[$letterType] ?? ['code' => 'SRT', 'label' => 'Surat Resmi'];
 }

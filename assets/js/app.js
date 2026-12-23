@@ -21,6 +21,7 @@ const LETTER_TYPES = [
   { key: 'spk_activation', code: 'SPK-AKT', label: 'SPK Instalasi & Aktivasi NOC', stageHint: 'Aktivasi' },
   { key: 'bast', code: 'BAST', label: 'Berita Acara Serah Terima (BAST)', stageHint: 'Closing Aktivasi' },
   { key: 'invoice', code: 'INV', label: 'Proforma Invoice / Tagihan Awal', stageHint: 'Billing' },
+  { key: 'service_change', code: 'ADD-UBH', label: 'Surat Perubahan Paket (Upgrade / Downgrade)', stageHint: 'Perubahan Layanan' },
 ];
 
 const state = {
@@ -282,9 +283,9 @@ function canEditSurvey() {
 function canIssueTypeClient(letterType) {
   const r = userRole();
   if (r === 'admin') return true;
-  if (r === 'sales') return ['intro', 'pricelist', 'survey_request', 'quotation', 'pks'].includes(letterType);
-  if (r === 'noc') return ['survey_request', 'survey_result', 'spk_activation', 'bast'].includes(letterType);
-  if (r === 'finance') return ['invoice', 'pricelist', 'pks'].includes(letterType);
+  if (r === 'sales') return ['intro', 'pricelist', 'survey_request', 'quotation', 'pks', 'service_change'].includes(letterType);
+  if (r === 'noc') return ['survey_request', 'survey_result', 'spk_activation', 'bast', 'service_change'].includes(letterType);
+  if (r === 'finance') return ['invoice', 'pricelist', 'pks', 'service_change'].includes(letterType);
   return false;
 }
 
@@ -3316,7 +3317,7 @@ function renderCorrespondence(root) {
           </div>
 
           <div class="form-group">
-            <label>2. Jenis Surat Resmi (8 Template Lengkap)</label>
+            <label>2. Jenis Surat Resmi (10 Template Lengkap)</label>
             <div class="letter-type-grid">
               ${LETTER_TYPES.map((lt) => `
                 <button type="button" class="letter-type-btn ${s.letterType === lt.key ? 'active' : ''}" onclick="selectLetterType('${lt.key}')">
@@ -3326,6 +3327,13 @@ function renderCorrespondence(root) {
               `).join('')}
             </div>
           </div>
+
+          ${s.letterType === 'service_change' ? `
+            <div class="alert-box-soft" style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;">
+              <div><strong>Mode Perubahan Paket Aktif:</strong> Pilih Paket Baru di bawah untuk membandingkan Upgrade/Downgrade, atau buka kalkulator prorata penuh.</div>
+              <button type="button" class="btn btn-primary btn-xs" onclick="openServiceChangeModal(${Number(s.customerId)})">⚡ Buka Kalkulator Upgrade/Downgrade</button>
+            </div>
+          ` : ''}
 
           <div class="form-grid">
             <div class="form-group">
@@ -3411,6 +3419,10 @@ function renderCorrespondence(root) {
 async function openStudioForCustomer(customerId, letterType = null) {
   if (letterType === 'intro') {
     openLetterCustomizerModal(customerId, null, 'intro');
+    return;
+  }
+  if (letterType === 'service_change') {
+    openServiceChangeModal(customerId);
     return;
   }
   try {
@@ -3509,13 +3521,26 @@ async function refreshStudioPreview() {
     payload.package_id = Number(s.packageId);
     const pkg = state.packages.find((p) => Number(p.id) === Number(s.packageId));
     if (pkg) {
-      payload.estimated_mrc = Number(pkg.mrc_price);
-      payload.estimated_otc = Number(pkg.otc_price);
-      payload.bandwidth_need_mbps = Number(pkg.bandwidth_mbps);
+      if (s.letterType === 'service_change') {
+        payload.new_package_id = Number(pkg.id);
+        payload.new_package_name = pkg.name;
+        payload.new_mrc_base = Number(pkg.mrc_price);
+        payload.new_bandwidth_mbps = Number(pkg.bandwidth_mbps);
+      } else {
+        payload.estimated_mrc = Number(pkg.mrc_price);
+        payload.estimated_otc = Number(pkg.otc_price);
+        payload.bandwidth_need_mbps = Number(pkg.bandwidth_mbps);
+      }
     }
   }
-  if (s.discount !== '') payload.discount_percent = Number(s.discount);
-  if (s.contractMonths !== '') payload.contract_months = Number(s.contractMonths);
+  if (s.discount !== '') {
+    if (s.letterType === 'service_change') payload.new_discount_percent = Number(s.discount);
+    else payload.discount_percent = Number(s.discount);
+  }
+  if (s.contractMonths !== '') {
+    if (s.letterType === 'service_change') payload.new_contract_months = Number(s.contractMonths);
+    else payload.contract_months = Number(s.contractMonths);
+  }
 
   try {
     const res = await api('preview_letter', payload);
@@ -3993,6 +4018,7 @@ function getDefaultSubjectForType(letterType, companyName, segment) {
     spk_activation: `Surat Perintah Kerja (SPK) Instalasi & Aktivasi Pelanggan - ${companyName}`,
     bast: `Berita Acara Aktivasi & Serah Terima Layanan (BAST) - ${companyName}`,
     invoice: `Proforma Invoice Pembayaran Awal & Biaya Layanan - ${companyName}`,
+    service_change: `Addendum & Berita Acara Perubahan Paket Layanan Internet - ${companyName}`,
   };
   return map[letterType] || `Surat Resmi - ${companyName}`;
 }
@@ -5140,6 +5166,7 @@ function renderPipelineWorkspace(root, c) {
               ${canIssueTypeClient('spk_activation') ? `<button type="button" class="btn btn-outline btn-sm" onclick="openStudioForCustomer(${c.id}, 'spk_activation')">📄 SPK Aktivasi</button>` : ''}
               ${canIssueTypeClient('bast') ? `<button type="button" class="btn btn-outline btn-sm" onclick="openStudioForCustomer(${c.id}, 'bast')">✅ Terbit BAST</button>` : ''}
               ${canIssueTypeClient('invoice') ? `<button type="button" class="btn btn-primary btn-sm" onclick="openStudioForCustomer(${c.id}, 'invoice')">🧾 Invoice (INV)</button>` : ''}
+              ${canIssueTypeClient('service_change') ? `<button type="button" class="btn btn-outline btn-sm" onclick="openServiceChangeModal(${c.id})">🔄 Upgrade / Downgrade</button>` : ''}
             </div>
           </div>
         </div>
@@ -5187,6 +5214,7 @@ function renderPipelineWorkspace(root, c) {
               ${canIssueTypeClient('spk_activation') ? `<button type="button" class="btn ${normStage === 'aktif' ? 'btn-primary' : 'btn-outline'} btn-sm" onclick="openStudioForCustomer(${c.id}, 'spk_activation')">7. 📄 SPK Aktivasi (SPK-AKT)</button>` : ''}
               ${canIssueTypeClient('bast') ? `<button type="button" class="btn btn-outline btn-sm" onclick="openStudioForCustomer(${c.id}, 'bast')">8. ✅ Serah Terima (BAST)</button>` : ''}
               ${canIssueTypeClient('invoice') ? `<button type="button" class="btn btn-outline btn-sm" onclick="openStudioForCustomer(${c.id}, 'invoice')">9. 🧾 Invoice Awal (INV)</button>` : ''}
+              ${canIssueTypeClient('service_change') ? `<button type="button" class="btn btn-outline btn-sm" onclick="openServiceChangeModal(${c.id})">10. 🔄 Upgrade / Downgrade (ADD-UBH)</button>` : ''}
             </div>
           </div>
         </div>
@@ -6684,7 +6712,15 @@ function openStaffTicketReplyModal(id) {
   document.getElementById('stkt_id').value = t.id;
   document.getElementById('stkt_title').textContent = `Tiket ${t.ticket_number} — ${t.company_name}`;
   document.getElementById('stkt_sub').textContent = `${t.category} • Prioritas: ${t.priority}`;
-  document.getElementById('stkt_detail_box').innerHTML = `<strong>${esc(t.subject)}</strong><div style="margin-top:4px;">${esc(t.description)}</div>`;
+  document.getElementById('stkt_detail_box').innerHTML = `
+    <strong>${esc(t.subject)}</strong>
+    <div style="margin-top:4px;">${esc(t.description)}</div>
+    ${canIssueTypeClient('service_change') ? `
+      <div style="margin-top:8px;padding-top:8px;border-top:1px dashed #cbd5e1;display:flex;gap:6px;flex-wrap:wrap;align-items:center;">
+        <button type="button" class="btn btn-outline btn-xs" onclick="closeModal('staffTicketReplyModal'); openServiceChangeModal(${Number(t.customer_id)}, '${String(t.subject || '').toLowerCase().includes('downgrade') ? 'downgrade' : (String(t.category || '').toLowerCase().includes('upgrade') || String(t.subject || '').toLowerCase().includes('upgrade') ? 'upgrade' : 'auto')}', ${JSON.stringify('Menindaklanjuti tiket ' + t.ticket_number + ': ' + t.subject)})">🔄 Buat Surat Upgrade / Downgrade</button>
+      </div>
+    ` : ''}
+  `;
   document.getElementById('stkt_status').value = t.status === 'open' ? 'in_progress' : t.status;
   document.getElementById('stkt_reply').value = t.staff_reply || '';
   openModal('staffTicketReplyModal');
@@ -7639,3 +7675,246 @@ function exportFinancialCsv() {
   toast('CSV Laporan Keuangan berhasil diunduh.', 'success');
 }
 window.exportFinancialCsv = exportFinancialCsv;
+
+/* ======================== SURAT PERUBAHAN PAKET (UPGRADE / DOWNGRADE) ======================== */
+function getScOldSnapshot(cust) {
+  const pkg = state.packages.find((p) => Number(p.id) === Number(cust.package_id));
+  const bw = Number(cust.bandwidth_need_mbps || pkg?.bandwidth_mbps || 100);
+  const mrcBase = Number(cust.estimated_mrc || pkg?.mrc_price || 0);
+  const disc = Math.max(0, Math.min(50, Number(cust.discount_percent || 0)));
+  const mrcNet = Math.max(0, mrcBase * (1 - disc / 100));
+  return {
+    packageName: cust.package_name || pkg?.name || `Layanan Internet ${bw} Mbps`,
+    bw,
+    mrcBase,
+    disc,
+    mrcNet,
+    total: mrcNet * 1.11,
+    contractMonths: Number(cust.contract_months || 12),
+  };
+}
+
+function openServiceChangeModal(customerId = null, presetMode = 'auto', presetReason = '') {
+  if (!canIssueTypeClient('service_change')) {
+    return toast('Role Anda tidak memiliki akses menerbitkan surat perubahan paket.', 'error');
+  }
+  const selCust = document.getElementById('sc_customer_id');
+  const customers = state.customers || [];
+  if (!customers.length) return toast('Belum ada data pelanggan.', 'error');
+  selCust.innerHTML = customers.map((c) => `<option value="${c.id}">${esc(c.company_name)} (${esc(c.customer_cid || c.segment)})</option>`).join('');
+  if (customerId && customers.some((c) => Number(c.id) === Number(customerId))) {
+    selCust.value = String(customerId);
+  }
+
+  document.getElementById('sc_change_mode').value = ['auto', 'upgrade', 'downgrade'].includes(presetMode) ? presetMode : 'auto';
+  document.getElementById('sc_effective_date').value = new Date().toISOString().slice(0, 10);
+  document.getElementById('sc_migration_fee').value = '0';
+  document.getElementById('sc_prorate_enabled').checked = true;
+  document.getElementById('sc_penalty_waived').checked = true;
+  document.getElementById('sc_reason').value = presetReason || '';
+  document.getElementById('sc_notes').value = '';
+  const canApply = ['admin', 'sales', 'noc'].includes(userRole());
+  document.getElementById('sc_apply_wrap').style.display = canApply ? 'flex' : 'none';
+  document.getElementById('sc_apply_customer').checked = false;
+
+  onScCustomerChange(presetMode);
+  openModal('serviceChangeModal');
+}
+window.openServiceChangeModal = openServiceChangeModal;
+
+function onScCustomerChange(presetMode = null) {
+  const cid = Number(document.getElementById('sc_customer_id')?.value || 0);
+  const cust = state.customers.find((c) => Number(c.id) === cid);
+  if (!cust) return;
+  const old = getScOldSnapshot(cust);
+
+  document.getElementById('sc_old_summary').innerHTML = `
+    <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:6px;">
+      <div>
+        <span style="font-size:10.5px;font-weight:700;text-transform:uppercase;color:var(--text-muted);">Paket Saat Ini (Sebelum Perubahan)</span>
+        <div style="font-weight:800;color:#0f172a;font-size:13px;">${esc(old.packageName)} &bull; ${old.bw} Mbps</div>
+      </div>
+      <div style="text-align:right;">
+        <div style="font-weight:800;color:var(--primary);">${rp(old.total)} <small style="font-weight:500;color:var(--text-muted);">/bln incl. PPN 11%</small></div>
+        <div style="font-size:11px;color:var(--text-muted);">DPP: ${rp(old.mrcNet)}${old.disc > 0 ? ` (Disc ${old.disc}%)` : ''} • Kontrak ${old.contractMonths} bln</div>
+      </div>
+    </div>
+  `;
+
+  const pkgSel = document.getElementById('sc_new_package_id');
+  const segPkgs = (state.packages || []).slice().sort((a, b) => Number(a.bandwidth_mbps) - Number(b.bandwidth_mbps));
+  pkgSel.innerHTML = `<option value="">-- Kustom Manual / Tanpa Referensi Katalog --</option>` + segPkgs.map((p) => {
+    const tag = Number(p.bandwidth_mbps) > old.bw ? '📈 Upgrade' : (Number(p.bandwidth_mbps) < old.bw ? '📉 Downgrade' : '⚖️ Sama');
+    return `<option value="${p.id}">[${tag}] ${esc(p.name)} (${p.bandwidth_mbps} Mbps — ${rp(p.mrc_price)}/bln)</option>`;
+  }).join('');
+
+  // Smart default: pick next higher package for upgrade, or next lower for downgrade
+  const mode = presetMode || document.getElementById('sc_change_mode')?.value || 'auto';
+  let suggested = null;
+  if (mode === 'downgrade') {
+    const lower = segPkgs.filter((p) => Number(p.bandwidth_mbps) < old.bw);
+    suggested = lower.length ? lower[lower.length - 1] : null;
+  } else {
+    const higher = segPkgs.filter((p) => Number(p.bandwidth_mbps) > old.bw);
+    suggested = higher.length ? higher[0] : segPkgs.find((p) => Number(p.id) !== Number(cust.package_id));
+  }
+
+  if (suggested) {
+    pkgSel.value = String(suggested.id);
+    onScPackageChange();
+  } else {
+    pkgSel.value = '';
+    const fallbackBw = mode === 'downgrade' ? Math.max(20, Math.round(old.bw * 0.5)) : old.bw + 100;
+    document.getElementById('sc_new_package_name').value = `Layanan Internet ${fallbackBw} Mbps`;
+    document.getElementById('sc_new_bw').value = String(fallbackBw);
+    document.getElementById('sc_new_mrc').value = String(Math.round(old.mrcBase * (fallbackBw / Math.max(1, old.bw))));
+    document.getElementById('sc_new_disc').value = String(old.disc);
+    document.getElementById('sc_new_contract').value = String(old.contractMonths);
+    recalcServiceChangePreview();
+  }
+}
+window.onScCustomerChange = onScCustomerChange;
+
+function onScPackageChange() {
+  const pkgId = Number(document.getElementById('sc_new_package_id')?.value || 0);
+  const pkg = state.packages.find((p) => Number(p.id) === pkgId);
+  const cid = Number(document.getElementById('sc_customer_id')?.value || 0);
+  const cust = state.customers.find((c) => Number(c.id) === cid);
+  if (pkg) {
+    document.getElementById('sc_new_package_name').value = pkg.name;
+    document.getElementById('sc_new_bw').value = String(pkg.bandwidth_mbps);
+    document.getElementById('sc_new_mrc').value = String(pkg.mrc_price);
+    document.getElementById('sc_new_contract').value = String(pkg.contract_months || cust?.contract_months || 12);
+    if (cust) {
+      document.getElementById('sc_new_disc').value = String(cust.discount_percent || 0);
+    }
+  }
+  recalcServiceChangePreview();
+}
+window.onScPackageChange = onScPackageChange;
+
+function applyScReasonPreset(kind) {
+  const el = document.getElementById('sc_reason');
+  if (!el) return;
+  if (kind === 'upgrade') {
+    el.value = 'Peningkatan kebutuhan kapasitas bandwidth untuk operasional aplikasi bisnis, cloud server, dan pengguna serentak.';
+  } else if (kind === 'downgrade') {
+    el.value = 'Penyesuaian dan efisiensi alokasi kapasitas bandwidth sesuai evaluasi utilisasi trafik terkini.';
+  } else {
+    el.value = 'Penyelarasan paket layanan berdasarkan permintaan resmi pelanggan melalui tim layanan.';
+  }
+}
+window.applyScReasonPreset = applyScReasonPreset;
+
+function recalcServiceChangePreview() {
+  const cid = Number(document.getElementById('sc_customer_id')?.value || 0);
+  const cust = state.customers.find((c) => Number(c.id) === cid);
+  const box = document.getElementById('sc_live_diff_box');
+  if (!cust || !box) return;
+
+  const old = getScOldSnapshot(cust);
+  const newBw = Math.max(1, Number(document.getElementById('sc_new_bw')?.value || 0));
+  const newMrcBase = Math.max(0, Number(document.getElementById('sc_new_mrc')?.value || 0));
+  const newDisc = Math.max(0, Math.min(50, Number(document.getElementById('sc_new_disc')?.value || 0)));
+  const newMrcNet = Math.max(0, newMrcBase * (1 - newDisc / 100));
+  const newTotal = newMrcNet + Math.round(newMrcNet * 0.11);
+
+  const reqMode = document.getElementById('sc_change_mode')?.value || 'auto';
+  let mode = reqMode;
+  if (reqMode === 'auto') {
+    if (newBw > old.bw || (newBw === old.bw && newMrcNet > old.mrcNet + 1)) mode = 'upgrade';
+    else if (newBw < old.bw || (newBw === old.bw && newMrcNet < old.mrcNet - 1)) mode = 'downgrade';
+    else mode = 'modify';
+  }
+
+  const penaltyWrap = document.getElementById('sc_penalty_wrap');
+  if (penaltyWrap) penaltyWrap.style.display = mode === 'downgrade' ? 'flex' : 'none';
+
+  const effStr = document.getElementById('sc_effective_date')?.value || new Date().toISOString().slice(0, 10);
+  const effParts = effStr.split('-').map(Number);
+  const daysInMonth = (effParts[0] && effParts[1]) ? new Date(effParts[0], effParts[1], 0).getDate() : 30;
+  const effDay = effParts[2] || 1;
+  const prorateDays = Math.max(1, daysInMonth - effDay + 1);
+  const prorateEnabled = !!document.getElementById('sc_prorate_enabled')?.checked;
+  const mrcDeltaNet = newMrcNet - old.mrcNet;
+  const prorateDpp = prorateEnabled ? Math.round((mrcDeltaNet * prorateDays) / daysInMonth) : 0;
+  const prorateTotal = prorateDpp + Math.round(prorateDpp * 0.11);
+  const migFee = Math.max(0, Number(document.getElementById('sc_migration_fee')?.value || 0));
+  const migTotal = migFee + Math.round(migFee * 0.11);
+  const adjTotal = prorateTotal + migTotal;
+
+  const bwDelta = newBw - old.bw;
+  const totalDelta = newTotal - old.total;
+  const signedRp = (v) => (v > 0 ? `+${rp(v)}` : (v < 0 ? `-${rp(Math.abs(v))}` : rp(0)));
+  const badgeHtml = mode === 'upgrade'
+    ? '<span class="badge stage-aktif">📈 TERDETEKSI: UPGRADE PAKET</span>'
+    : (mode === 'downgrade'
+      ? '<span class="badge stage-survei">📉 TERDETEKSI: DOWNGRADE PAKET</span>'
+      : '<span class="badge stage-penawaran">⚖️ PENYESUAIAN PAKET</span>');
+
+  box.className = `sc-diff-box ${mode === 'upgrade' ? 'upgrade' : (mode === 'downgrade' ? 'downgrade' : '')}`;
+  box.innerHTML = `
+    <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:6px;">
+      ${badgeHtml}
+      <span style="font-size:11.5px;color:var(--text-muted);">Prorata Efektif: <strong>${prorateDays} / ${daysInMonth} hari</strong></span>
+    </div>
+    <div class="sc-diff-grid">
+      <div>
+        <div style="font-size:10.5px;color:var(--text-muted);text-transform:uppercase;font-weight:700;">Selisih Bandwidth</div>
+        <div style="font-size:15px;font-weight:800;color:#0f172a;">${bwDelta > 0 ? '+' : ''}${bwDelta} Mbps</div>
+        <div style="font-size:11px;color:var(--text-muted);">${old.bw} Mbps → ${newBw} Mbps</div>
+      </div>
+      <div>
+        <div style="font-size:10.5px;color:var(--text-muted);text-transform:uppercase;font-weight:700;">Selisih Tagihan / Bln (incl. PPN)</div>
+        <div style="font-size:15px;font-weight:800;color:${totalDelta >= 0 ? '#15803d' : '#b45309'};">${signedRp(totalDelta)}</div>
+        <div style="font-size:11px;color:var(--text-muted);">Tagihan baru: ${rp(newTotal)}/bln</div>
+      </div>
+      <div>
+        <div style="font-size:10.5px;color:var(--text-muted);text-transform:uppercase;font-weight:700;">Penyesuaian Bulan Ini</div>
+        <div style="font-size:15px;font-weight:800;color:#1e40af;">${signedRp(adjTotal)}</div>
+        <div style="font-size:11px;color:var(--text-muted);">${prorateEnabled ? 'Termasuk prorata' : 'Non-prorata'}${migTotal > 0 ? ` + migrasi ${rp(migTotal)}` : ''}</div>
+      </div>
+    </div>
+  `;
+
+  const btn = document.getElementById('sc_submit_btn');
+  if (btn) {
+    btn.textContent = mode === 'upgrade'
+      ? '📈 Terbitkan Surat Upgrade Paket →'
+      : (mode === 'downgrade' ? '📉 Terbitkan Surat Downgrade Paket →' : '📄 Terbitkan Surat Perubahan Paket →');
+  }
+}
+window.recalcServiceChangePreview = recalcServiceChangePreview;
+
+async function submitServiceChangeForm(e) {
+  e.preventDefault();
+  try {
+    const pkgIdRaw = document.getElementById('sc_new_package_id').value;
+    const res = await api('issue_service_change_letter', {
+      customer_id: Number(document.getElementById('sc_customer_id').value),
+      change_mode: document.getElementById('sc_change_mode').value,
+      new_package_id: pkgIdRaw ? Number(pkgIdRaw) : null,
+      new_package_name: document.getElementById('sc_new_package_name').value.trim(),
+      new_bandwidth_mbps: Number(document.getElementById('sc_new_bw').value),
+      new_mrc_base: Number(document.getElementById('sc_new_mrc').value),
+      new_discount_percent: Number(document.getElementById('sc_new_disc').value || 0),
+      new_contract_months: Number(document.getElementById('sc_new_contract').value || 12),
+      effective_date: document.getElementById('sc_effective_date').value,
+      prorate_enabled: document.getElementById('sc_prorate_enabled').checked,
+      migration_fee: Number(document.getElementById('sc_migration_fee').value || 0),
+      penalty_waived: document.getElementById('sc_penalty_waived').checked,
+      change_reason: document.getElementById('sc_reason').value.trim(),
+      custom_notes: document.getElementById('sc_notes').value.trim(),
+      apply_to_customer: document.getElementById('sc_apply_customer').checked,
+    });
+    closeModal('serviceChangeModal');
+    toast(res.message || `Surat diterbitkan (${res.letter_number})`, 'success');
+    await reloadData();
+    if (res.letter_id) {
+      openArchivedLetter(res.letter_id);
+    }
+  } catch (err) {
+    toast(err.message, 'error');
+  }
+}
+window.submitServiceChangeForm = submitServiceChangeForm;

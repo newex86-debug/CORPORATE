@@ -42,6 +42,145 @@ function getSegmentPitchLines(string $segment): array
     ];
 }
 
+/**
+ * Compute authoritative old vs new package comparison, upgrade/downgrade classification,
+ * and prorated billing adjustments for service_change letters.
+ */
+function buildServiceChangeBreakdown(
+    array $customer,
+    ?array $oldPkg,
+    ?array $newPkg,
+    array $overrides,
+    string $letterDate
+): array {
+    $oldBw = isset($overrides['old_bandwidth_mbps']) && (int)$overrides['old_bandwidth_mbps'] > 0
+        ? (int)$overrides['old_bandwidth_mbps']
+        : max(1, (int)($customer['bandwidth_need_mbps'] ?: ($oldPkg['bandwidth_mbps'] ?? 100)));
+    $oldPkgName = trim((string)($overrides['old_package_name'] ?? ''))
+        ?: ($oldPkg['name'] ?? ("Layanan Internet Korporat {$oldBw} Mbps"));
+    $oldMrcBase = isset($overrides['old_mrc_base']) && (float)$overrides['old_mrc_base'] >= 0
+        ? (float)$overrides['old_mrc_base']
+        : ((float)($customer['estimated_mrc'] ?? 0) > 0 ? (float)$customer['estimated_mrc'] : (float)($oldPkg['mrc_price'] ?? 0));
+    $oldDiscPct = isset($overrides['old_discount_percent'])
+        ? max(0.0, min(50.0, (float)$overrides['old_discount_percent']))
+        : max(0.0, min(50.0, (float)($customer['discount_percent'] ?? 0)));
+    $oldMrcNet = max(0.0, $oldMrcBase * (1.0 - $oldDiscPct / 100.0));
+    $oldPpn = round($oldMrcNet * 0.11);
+    $oldTotal = $oldMrcNet + $oldPpn;
+    $oldSla = trim((string)($overrides['old_sla'] ?? '')) ?: (string)($oldPkg['sla_percent'] ?? '99.8');
+    $oldRatio = trim((string)($overrides['old_ratio'] ?? '')) ?: (string)($oldPkg['ratio'] ?? '1:1');
+    $oldContract = max(1, (int)($overrides['old_contract_months'] ?? ($customer['contract_months'] ?: 12)));
+
+    $newBw = isset($overrides['new_bandwidth_mbps']) && (int)$overrides['new_bandwidth_mbps'] > 0
+        ? (int)$overrides['new_bandwidth_mbps']
+        : ($newPkg && (int)$newPkg['bandwidth_mbps'] > 0 ? (int)$newPkg['bandwidth_mbps'] : $oldBw);
+    $newPkgName = trim((string)($overrides['new_package_name'] ?? ''))
+        ?: ($newPkg['name'] ?? ("Layanan Internet Korporat {$newBw} Mbps"));
+    $newMrcBase = isset($overrides['new_mrc_base']) && $overrides['new_mrc_base'] !== ''
+        ? max(0.0, (float)$overrides['new_mrc_base'])
+        : ($newPkg ? (float)$newPkg['mrc_price'] : $oldMrcBase);
+    $newDiscPct = isset($overrides['new_discount_percent']) && $overrides['new_discount_percent'] !== ''
+        ? max(0.0, min(50.0, (float)$overrides['new_discount_percent']))
+        : $oldDiscPct;
+    $newMrcNet = max(0.0, $newMrcBase * (1.0 - $newDiscPct / 100.0));
+    $newPpn = round($newMrcNet * 0.11);
+    $newTotal = $newMrcNet + $newPpn;
+    $newSla = trim((string)($overrides['new_sla'] ?? '')) ?: (string)($newPkg['sla_percent'] ?? $oldSla);
+    $newRatio = trim((string)($overrides['new_ratio'] ?? '')) ?: (string)($newPkg['ratio'] ?? $oldRatio);
+    $newContract = max(1, (int)($overrides['new_contract_months'] ?? ($newPkg['contract_months'] ?? $oldContract)));
+
+    $reqMode = strtolower(trim((string)($overrides['change_mode'] ?? 'auto')));
+    if (in_array($reqMode, ['upgrade', 'downgrade', 'modify'], true)) {
+        $mode = $reqMode;
+    } elseif ($newBw > $oldBw || ($newBw === $oldBw && $newMrcNet > $oldMrcNet + 1)) {
+        $mode = 'upgrade';
+    } elseif ($newBw < $oldBw || ($newBw === $oldBw && $newMrcNet < $oldMrcNet - 1)) {
+        $mode = 'downgrade';
+    } else {
+        $mode = 'modify';
+    }
+
+    $bwDelta = $newBw - $oldBw;
+    $mrcDeltaNet = $newMrcNet - $oldMrcNet;
+    $totalDelta = $newTotal - $oldTotal;
+
+    $effRaw = trim((string)($overrides['effective_date'] ?? ''));
+    $effDate = preg_match('/^\d{4}-\d{2}-\d{2}$/', $effRaw) ? $effRaw : ($letterDate ?: date('Y-m-d'));
+    $effDt = new DateTimeImmutable($effDate);
+    $daysInMonth = max(28, (int)$effDt->format('t'));
+    $dayOfMonth = max(1, (int)$effDt->format('j'));
+    $autoProrateDays = max(1, $daysInMonth - $dayOfMonth + 1);
+    $prorateDays = isset($overrides['prorate_days']) && (int)$overrides['prorate_days'] > 0
+        ? min($daysInMonth, (int)$overrides['prorate_days'])
+        : $autoProrateDays;
+
+    $prorateEnabled = !array_key_exists('prorate_enabled', $overrides) || !empty($overrides['prorate_enabled']);
+    $prorateDpp = $prorateEnabled ? round(($mrcDeltaNet * $prorateDays) / $daysInMonth) : 0.0;
+    $proratePpn = $prorateEnabled ? round($prorateDpp * 0.11) : 0.0;
+    $prorateTotal = $prorateDpp + $proratePpn;
+
+    $migrationFee = max(0.0, (float)($overrides['migration_fee'] ?? 0));
+    $migrationPpn = round($migrationFee * 0.11);
+    $migrationTotal = $migrationFee + $migrationPpn;
+    $firstAdjustmentTotal = $prorateTotal + $migrationTotal;
+
+    $nextCycleRaw = trim((string)($overrides['next_cycle_date'] ?? ''));
+    $nextCycleDate = preg_match('/^\d{4}-\d{2}-\d{2}$/', $nextCycleRaw)
+        ? $nextCycleRaw
+        : $effDt->modify('first day of next month')->format('Y-m-d');
+
+    $penaltyWaived = !array_key_exists('penalty_waived', $overrides) || !empty($overrides['penalty_waived']);
+    $changeReason = trim((string)($overrides['change_reason'] ?? ''));
+
+    return [
+        'mode' => $mode,
+        'old_package_name' => $oldPkgName,
+        'old_bandwidth_mbps' => $oldBw,
+        'old_mrc_base' => $oldMrcBase,
+        'old_discount_percent' => $oldDiscPct,
+        'old_mrc_net' => $oldMrcNet,
+        'old_ppn' => $oldPpn,
+        'old_total' => $oldTotal,
+        'old_sla' => $oldSla,
+        'old_ratio' => $oldRatio,
+        'old_contract_months' => $oldContract,
+        'new_package_name' => $newPkgName,
+        'new_bandwidth_mbps' => $newBw,
+        'new_mrc_base' => $newMrcBase,
+        'new_discount_percent' => $newDiscPct,
+        'new_mrc_net' => $newMrcNet,
+        'new_ppn' => $newPpn,
+        'new_total' => $newTotal,
+        'new_sla' => $newSla,
+        'new_ratio' => $newRatio,
+        'new_contract_months' => $newContract,
+        'bw_delta' => $bwDelta,
+        'mrc_delta_net' => $mrcDeltaNet,
+        'total_delta' => $totalDelta,
+        'effective_date' => $effDate,
+        'next_cycle_date' => $nextCycleDate,
+        'days_in_month' => $daysInMonth,
+        'prorate_days' => $prorateDays,
+        'prorate_enabled' => $prorateEnabled,
+        'prorate_dpp' => $prorateDpp,
+        'prorate_ppn' => $proratePpn,
+        'prorate_total' => $prorateTotal,
+        'migration_fee' => $migrationFee,
+        'migration_ppn' => $migrationPpn,
+        'migration_total' => $migrationTotal,
+        'first_adjustment_total' => $firstAdjustmentTotal,
+        'penalty_waived' => $penaltyWaived,
+        'change_reason' => $changeReason,
+    ];
+}
+
+function formatSignedRupiah(float $val): string
+{
+    if ($val > 0) return '+' . formatRupiah($val);
+    if ($val < 0) return '-' . formatRupiah(abs($val));
+    return formatRupiah(0);
+}
+
 function buildProfessionalLetter(
     string $letterType,
     array $company,
@@ -693,6 +832,159 @@ function buildProfessionalLetter(
                     <p>Mohon mencantumkan nomor invoice <strong>" . e($letterNumber) . "</strong> pada berita transfer dan mengirimkan bukti pembayaran ke email <strong>" . e($company['email']) . "</strong>. Terima kasih atas kepercayaan Anda.</p>
                 </div>
                 " . renderSingleSignature($company, $city, $tglIndo, $stampSvg, false, $creatorName, $creatorTitle) . "
+            ";
+            break;
+
+        case 'service_change':
+            $newPkgRow = is_array($overrides['new_package'] ?? null) ? $overrides['new_package'] : null;
+            $sc = buildServiceChangeBreakdown($customer, $package, $newPkgRow, $overrides, $letterDate);
+            $scMode = $sc['mode'];
+            $modeTitle = $scMode === 'upgrade'
+                ? 'UPGRADE LAYANAN (PENINGKATAN KAPASITAS)'
+                : ($scMode === 'downgrade' ? 'DOWNGRADE LAYANAN (PENYESUAIAN KAPASITAS)' : 'PENYESUAIAN PAKET LAYANAN');
+            $modeBadgeBg = $scMode === 'upgrade' ? '#dcfce7' : ($scMode === 'downgrade' ? '#fef3c7' : '#dbeafe');
+            $modeBadgeColor = $scMode === 'upgrade' ? '#166534' : ($scMode === 'downgrade' ? '#92400e' : '#1e40af');
+            $modeActionWord = $scMode === 'upgrade' ? 'Peningkatan (Upgrade)' : ($scMode === 'downgrade' ? 'Penurunan (Downgrade)' : 'Perubahan');
+            $subjectDefault = "Addendum & Berita Acara {$modeActionWord} Paket Layanan Internet - " . $customer['company_name'];
+            $subject = $ovSubject !== '' ? $ovSubject : $subjectDefault;
+            $cid = e($customer['customer_cid'] ?: ($brandInitials . '-CORP-AKTIF'));
+            $poRef = e($customer['po_number'] ?: 'Sesuai PKS / Kontrak Berjalan');
+            $effIndo = formatTanggalIndo($sc['effective_date']);
+            $nextCycleIndo = formatTanggalIndo($sc['next_cycle_date']);
+            $bwDeltaTxt = ($sc['bw_delta'] > 0 ? '+' : '') . $sc['bw_delta'] . ' Mbps';
+            $reasonDefault = $scMode === 'upgrade'
+                ? 'Penambahan kebutuhan kapasitas trafik data dan ekspansi operasional pelanggan.'
+                : ($scMode === 'downgrade'
+                    ? 'Efisiensi dan penyesuaian kebutuhan bandwidth operasional pelanggan.'
+                    : 'Penyelarasan profil layanan dan struktur kontrak berlangganan.');
+            $reasonText = $sc['change_reason'] !== '' ? $sc['change_reason'] : $reasonDefault;
+
+            $prorateSection = '';
+            if ($sc['prorate_enabled'] || $sc['migration_fee'] > 0) {
+                $adjLabel = $sc['first_adjustment_total'] >= 0
+                    ? 'Estimasi Tambahan Tagihan Penyesuaian'
+                    : 'Estimasi Kredit / Pemotongan Tagihan Berikutnya';
+                $prorateSection = "
+                    <div class=\"doc-highlight-box\" style=\"border-left-color:{$modeBadgeColor};margin-top:8px;\">
+                        <div class=\"doc-box-title\">Rincian Kalkulasi Prorata &amp; Penyesuaian Tagihan Bulan Berjalan:</div>
+                        <table style=\"width:100%;font-size:10.5px;border-collapse:collapse;margin-top:4px;\">
+                            " . ($sc['prorate_enabled'] ? "
+                            <tr>
+                                <td style=\"padding:2px 0;width:62%;\">Selisih Biaya Langganan Prorata ({$sc['prorate_days']} dari {$sc['days_in_month']} hari efektif sejak {$effIndo})</td>
+                                <td style=\"padding:2px 0;text-align:right;font-weight:700;\">" . formatSignedRupiah($sc['prorate_dpp']) . "</td>
+                            </tr>
+                            <tr>
+                                <td style=\"padding:2px 0;\">PPN 11% atas Penyesuaian Prorata</td>
+                                <td style=\"padding:2px 0;text-align:right;\">" . formatSignedRupiah($sc['prorate_ppn']) . "</td>
+                            </tr>
+                            " : "") . "
+                            " . ($sc['migration_fee'] > 0 ? "
+                            <tr>
+                                <td style=\"padding:2px 0;\">Biaya Administrasi / Migrasi Teknis Perangkat (incl. PPN 11%)</td>
+                                <td style=\"padding:2px 0;text-align:right;font-weight:700;\">" . formatRupiah($sc['migration_total']) . "</td>
+                            </tr>
+                            " : "") . "
+                            <tr style=\"border-top:1px solid #cbd5e1;\">
+                                <td style=\"padding:4px 0 0;font-weight:700;\">{$adjLabel}</td>
+                                <td style=\"padding:4px 0 0;text-align:right;font-weight:800;color:{$modeBadgeColor};\">" . formatSignedRupiah($sc['first_adjustment_total']) . "</td>
+                            </tr>
+                            <tr>
+                                <td style=\"padding:3px 0 0;\" colspan=\"2\"><em>Tagihan bulanan tetap sebesar <strong>" . formatRupiah($sc['new_total']) . "</strong> (sudah termasuk PPN 11%) berlaku penuh mulai siklus <strong>{$nextCycleIndo}</strong>.</em></td>
+                            </tr>
+                        </table>
+                    </div>
+                ";
+            } else {
+                $prorateSection = "
+                    <div class=\"doc-highlight-box\" style=\"border-left-color:{$modeBadgeColor};margin-top:8px;\">
+                        <div class=\"doc-box-title\">Ketentuan Siklus Penagihan Baru:</div>
+                        <p style=\"margin:3px 0;\">Tagihan bulanan baru sebesar <strong>" . formatRupiah($sc['new_total']) . "/bulan</strong> (sudah termasuk PPN 11%) efektif ditagihkan mulai siklus <strong>{$nextCycleIndo}</strong> tanpa pembebanan prorata tambahan pada periode berjalan.</p>
+                    </div>
+                ";
+            }
+
+            $clauses = $scMode === 'upgrade'
+                ? "<li>Tim NOC <strong>" . e($company['company_name']) . "</strong> melakukan penambahan alokasi kapasitas bandwidth dengan metode <em>zero/minimal downtime</em> maksimal 1x24 jam setelah Addendum disetujui.</li>
+                   <li>Tidak dikenakan biaya pinalti atas peningkatan kapasitas layanan; fasilitas IP Public dan monitoring MRTG 24/7 tetap aktif sesuai standar SLA <strong>{$sc['new_sla']}%</strong>.</li>"
+                : ($scMode === 'downgrade'
+                    ? "<li>Penyesuaian pembatasan bandwidth (<em>re-shaping</em>) dilakukan oleh Tim NOC secara terstruktur pada tanggal efektif tanpa memutus koneksi utama pelanggan.</li>
+                       <li>" . ($sc['penalty_waived']
+                            ? "Berdasarkan persetujuan manajemen, penyesuaian paket (<em>downgrade</em>) ini <strong>dibebaskan dari biaya administrasi penalti</strong> dan tetap mempertahankan SLA <strong>{$sc['new_sla']}%</strong>."
+                            : "Ketentuan masa kontrak berjalan disesuaikan menjadi <strong>{$sc['new_contract_months']} bulan</strong> sesuai kesepakatan komersial para pihak.") . "</li>"
+                    : "<li>Seluruh perubahan parameter teknis akan dikonfigurasikan oleh Tim NOC pada tanggal efektif yang disepakati bersama.</li>");
+
+            $bodyHtml = "
+                <div class=\"doc-pks-header\">
+                    <div style=\"display:inline-block;padding:2px 10px;border-radius:999px;background:{$modeBadgeBg};color:{$modeBadgeColor};font-size:9.5px;font-weight:800;letter-spacing:.6px;margin-bottom:4px;\">{$modeTitle}</div>
+                    <div class=\"doc-pks-title\">ADDENDUM &amp; BERITA ACARA PERUBAHAN PAKET LAYANAN</div>
+                    <div class=\"doc-pks-number\">Nomor: <strong>" . e($letterNumber) . "</strong> &bull; Tanggal: {$tglIndo}</div>
+                </div>
+                <div class=\"doc-body\">
+                    <p>Pada hari ini, <strong>{$tglIndo}</strong>, <strong>" . e($company['legal_name']) . "</strong> ({$company['company_name']}) dan <strong>{$custCompany}</strong> sepakat melakukan <strong>{$modeActionWord}</strong> kapasitas serta biaya langganan layanan internet korporat dengan rincian sebagai berikut:</p>
+                    <table class=\"doc-info-table\">
+                        <tr><td style=\"width:30%\">Customer ID (CID)</td><td>: <strong>{$cid}</strong> &nbsp;|&nbsp; Referensi PO/PKS: <strong>{$poRef}</strong></td></tr>
+                        <tr><td>Pelanggan / Lokasi</td><td>: <strong>{$custCompany}</strong> &mdash; {$custAddr}</td></tr>
+                        <tr><td>Tanggal Efektif Perubahan</td><td>: <strong>{$effIndo}</strong> &nbsp;|&nbsp; Siklus Penuh Baru: <strong>{$nextCycleIndo}</strong></td></tr>
+                        <tr><td>Alasan / Keterangan</td><td>: " . e($reasonText) . "</td></tr>
+                    </table>
+
+                    <table class=\"doc-table\">
+                        <thead>
+                            <tr>
+                                <th style=\"width:24%\">Parameter Layanan</th>
+                                <th style=\"width:28%\">Paket Sebelumnya (Lama)</th>
+                                <th style=\"width:28%\">Paket Baru (Hasil Perubahan)</th>
+                                <th style=\"width:20%\" class=\"text-right\">Selisih / Delta</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            <tr>
+                                <td><strong>Nama Paket</strong></td>
+                                <td>" . e($sc['old_package_name']) . "</td>
+                                <td><strong>" . e($sc['new_package_name']) . "</strong></td>
+                                <td class=\"text-right\"><span style=\"font-weight:700;color:{$modeBadgeColor};\">" . strtoupper($scMode) . "</span></td>
+                            </tr>
+                            <tr>
+                                <td><strong>Kapasitas Bandwidth</strong></td>
+                                <td>{$sc['old_bandwidth_mbps']} Mbps</td>
+                                <td><strong>{$sc['new_bandwidth_mbps']} Mbps</strong></td>
+                                <td class=\"text-right\"><strong>{$bwDeltaTxt}</strong></td>
+                            </tr>
+                            <tr>
+                                <td><strong>Rasio &amp; SLA</strong></td>
+                                <td>{$sc['old_ratio']} &bull; SLA {$sc['old_sla']}%</td>
+                                <td>{$sc['new_ratio']} &bull; SLA {$sc['new_sla']}%</td>
+                                <td class=\"text-right\">Terjamin NOC 24/7</td>
+                            </tr>
+                            <tr>
+                                <td><strong>Biaya Bulanan (DPP)</strong></td>
+                                <td>" . formatRupiah($sc['old_mrc_net']) . ($sc['old_discount_percent'] > 0 ? " <small>(Disc {$sc['old_discount_percent']}%)</small>" : "") . "</td>
+                                <td><strong>" . formatRupiah($sc['new_mrc_net']) . "</strong>" . ($sc['new_discount_percent'] > 0 ? " <small>(Disc {$sc['new_discount_percent']}%)</small>" : "") . "</td>
+                                <td class=\"text-right\">" . formatSignedRupiah($sc['mrc_delta_net']) . "</td>
+                            </tr>
+                            <tr>
+                                <td><strong>PPN 11%</strong></td>
+                                <td>" . formatRupiah($sc['old_ppn']) . "</td>
+                                <td>" . formatRupiah($sc['new_ppn']) . "</td>
+                                <td class=\"text-right\">" . formatSignedRupiah($sc['new_ppn'] - $sc['old_ppn']) . "</td>
+                            </tr>
+                            <tr class=\"doc-total-row\">
+                                <td><strong>Total Tagihan / Bulan</strong></td>
+                                <td><strong>" . formatRupiah($sc['old_total']) . "</strong></td>
+                                <td><strong>" . formatRupiah($sc['new_total']) . "</strong></td>
+                                <td class=\"text-right\"><strong>" . formatSignedRupiah($sc['total_delta']) . "/bln</strong></td>
+                            </tr>
+                        </tbody>
+                    </table>
+                    {$prorateSection}
+                    <p style=\"margin:6px 0 3px;font-weight:700;font-size:10.5px;\">Ketentuan Addendum:</p>
+                    <ol class=\"doc-list\" style=\"margin-top:2px;\">
+                        {$clauses}
+                        <li>Addendum ini menjadi bagian yang tidak terpisahkan dari PKS / PO awal pelanggan; ketentuan lain yang tidak diubah tetap berlaku sepenuhnya.</li>
+                    </ol>
+                    " . ($customNotes ? "<p><strong>Catatan Khusus:</strong> " . nl2br(e($customNotes)) . "</p>" : "") . "
+                </div>
+                " . renderDualSignature($company, $custCompany, $picName, $picTitle, $city, $tglIndo, $stampSvg, false) . "
             ";
             break;
 

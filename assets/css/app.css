@@ -4285,3 +4285,36 @@ table.data-table tr:hover td {
 .pconf-status-pending { background: #fef3c7; color: #b45309; }
 .pconf-status-approved { background: #dcfce7; color: #15803d; }
 .pconf-status-rejected { background: #fee2e2; color: #b91c1c; }
+
+.sc-summary-box {
+  padding: 10px 12px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: #f8fafc;
+  font-size: 12px;
+  line-height: 1.5;
+}
+.sc-diff-box {
+  padding: 12px 14px;
+  border-radius: 10px;
+  border: 1px solid #cbd5e1;
+  background: #ffffff;
+  font-size: 12px;
+}
+.sc-diff-box.upgrade {
+  border-color: #86efac;
+  background: #f0fdf4;
+}
+.sc-diff-box.downgrade {
+  border-color: #fcd34d;
+  background: #fffbeb;
+}
+.sc-diff-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 10px;
+  margin-top: 8px;
+}
+@media (max-width: 600px) {
+  .sc-diff-grid { grid-template-columns: 1fr; }
+}

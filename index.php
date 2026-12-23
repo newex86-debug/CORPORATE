@@ -881,6 +881,7 @@ $jsVer = @filemtime(__DIR__ . '/assets/js/app.js') ?: time();
               <option value="spk_activation">7. SPK-AKT — SPK Instalasi &amp; Aktivasi NOC</option>
               <option value="bast">8. BAST — Berita Acara Serah Terima</option>
               <option value="invoice">9. INV — Proforma Invoice Awal</option>
+              <option value="service_change">10. ADD-UBH — Surat Perubahan Paket (Upgrade / Downgrade)</option>
             </select>
           </div>
           <div class="form-group">
@@ -1661,6 +1662,111 @@ $jsVer = @filemtime(__DIR__ . '/assets/js/app.js') ?: time();
       <button class="btn btn-ghost btn-sm" type="button" onclick="closeModal('proofPreviewModal')">✕</button>
     </div>
     <div class="modal-body" id="proofModalBody" style="text-align:center;background:#f8fafc;"></div>
+  </div>
+</div>
+
+<!-- Modal: Surat Perubahan Paket Cerdas (Upgrade / Downgrade) -->
+<div class="modal-backdrop no-print" id="serviceChangeModal">
+  <div class="modal-dialog wide">
+    <div class="modal-header modal-header-accent">
+      <div>
+        <h3 class="card-title" id="scModalTitle">🔄 Surat Perubahan Paket (Upgrade / Downgrade)</h3>
+        <div style="font-size:11.5px;color:var(--text-muted);" id="scModalSub">Deteksi otomatis Upgrade vs Downgrade, kalkulasi selisih biaya bulanan + PPN 11%, dan hitung prorata bulan berjalan secara cerdas.</div>
+      </div>
+      <button class="btn btn-ghost btn-sm" type="button" onclick="closeModal('serviceChangeModal')">✕</button>
+    </div>
+    <form id="serviceChangeForm" onsubmit="submitServiceChangeForm(event)">
+      <div class="modal-body">
+        <div class="form-grid" style="gap:10px;margin-bottom:10px;">
+          <div class="form-group">
+            <label>Pelanggan / Perusahaan *</label>
+            <select id="sc_customer_id" class="form-control" required onchange="onScCustomerChange()"></select>
+          </div>
+          <div class="form-group">
+            <label>Jenis Perubahan</label>
+            <select id="sc_change_mode" class="form-control" onchange="recalcServiceChangePreview()">
+              <option value="auto">🤖 Otomatis (Deteksi Bandwidth &amp; Harga)</option>
+              <option value="upgrade">📈 Paksa Kategori: UPGRADE Paket</option>
+              <option value="downgrade">📉 Paksa Kategori: DOWNGRADE Paket</option>
+            </select>
+          </div>
+        </div>
+
+        <div id="sc_old_summary" class="sc-summary-box"></div>
+
+        <div class="form-grid" style="gap:10px;margin-top:10px;">
+          <div class="form-group">
+            <label>Pilih Paket Baru (Dari Katalog) *</label>
+            <select id="sc_new_package_id" class="form-control" onchange="onScPackageChange()"></select>
+          </div>
+          <div class="form-group">
+            <label>Nama Paket Tercetak di Surat *</label>
+            <input type="text" id="sc_new_package_name" class="form-control" required placeholder="cth: Dedicated Enterprise 300 Mbps" oninput="recalcServiceChangePreview()">
+          </div>
+          <div class="form-group">
+            <label>Bandwidth Baru (Mbps) *</label>
+            <input type="number" id="sc_new_bw" class="form-control" min="1" step="1" required oninput="recalcServiceChangePreview()">
+          </div>
+          <div class="form-group">
+            <label>Harga Bulanan / MRC Baru (Rp, DPP) *</label>
+            <input type="number" id="sc_new_mrc" class="form-control" min="0" step="1" required oninput="recalcServiceChangePreview()">
+          </div>
+          <div class="form-group">
+            <label>Diskon (%)</label>
+            <input type="number" id="sc_new_disc" class="form-control" min="0" max="50" step="0.5" value="0" oninput="recalcServiceChangePreview()">
+          </div>
+          <div class="form-group">
+            <label>Masa Kontrak Baru (Bulan)</label>
+            <input type="number" id="sc_new_contract" class="form-control" min="1" max="60" value="12" oninput="recalcServiceChangePreview()">
+          </div>
+          <div class="form-group">
+            <label>Tanggal Efektif Perubahan *</label>
+            <input type="date" id="sc_effective_date" class="form-control" required onchange="recalcServiceChangePreview()">
+          </div>
+          <div class="form-group">
+            <label>Biaya Migrasi / Perangkat (Rp, Opsional)</label>
+            <input type="number" id="sc_migration_fee" class="form-control" min="0" step="1" value="0" oninput="recalcServiceChangePreview()">
+          </div>
+        </div>
+
+        <div style="display:flex;gap:14px;flex-wrap:wrap;margin-top:8px;">
+          <label style="display:flex;align-items:center;gap:6px;font-size:12px;font-weight:600;cursor:pointer;">
+            <input type="checkbox" id="sc_prorate_enabled" checked onchange="recalcServiceChangePreview()">
+            Hitung Prorata Otomatis Bulan Berjalan
+          </label>
+          <label style="display:flex;align-items:center;gap:6px;font-size:12px;font-weight:600;cursor:pointer;" id="sc_penalty_wrap">
+            <input type="checkbox" id="sc_penalty_waived" checked onchange="recalcServiceChangePreview()">
+            Bebas Biaya Penalti Administrasi (Downgrade Disetujui)
+          </label>
+        </div>
+
+        <div class="form-group" style="margin-top:10px;margin-bottom:8px;">
+          <label>Alasan / Konteks Perubahan Paket</label>
+          <input type="text" id="sc_reason" class="form-control" placeholder="cth: Permintaan pelanggan peningkatan kapasitas untuk cabang & CCTV cloud.">
+          <div class="otc-presets">
+            <button type="button" class="otc-preset-chip" onclick="applyScReasonPreset('upgrade')">📈 Preset Alasan Upgrade</button>
+            <button type="button" class="otc-preset-chip" onclick="applyScReasonPreset('downgrade')">📉 Preset Alasan Downgrade</button>
+            <button type="button" class="otc-preset-chip" onclick="applyScReasonPreset('ticket')">🎫 Penyelarasan Tiket Klien</button>
+          </div>
+        </div>
+
+        <div class="form-group" style="margin-bottom:10px;">
+          <label>Catatan Tambahan Addendum (Opsional)</label>
+          <textarea id="sc_notes" class="form-control" rows="2" placeholder="cth: Perangkat mikrotik/ONT eksisting tidak perlu diganti."></textarea>
+        </div>
+
+        <div id="sc_live_diff_box" class="sc-diff-box"></div>
+
+        <label id="sc_apply_wrap" style="display:flex;align-items:center;gap:8px;padding:9px 11px;background:#eff6ff;border:1px solid #bfdbfe;border-radius:8px;font-size:12px;font-weight:600;cursor:pointer;margin-top:10px;margin-bottom:0;color:#1e40af;">
+          <input type="checkbox" id="sc_apply_customer">
+          Langsung terapkan paket &amp; bandwidth baru ke Profil Pelanggan setelah surat terbit
+        </label>
+      </div>
+      <div class="modal-footer">
+        <button type="button" class="btn btn-outline" onclick="closeModal('serviceChangeModal')">Batal</button>
+        <button type="submit" class="btn btn-primary" id="sc_submit_btn">📄 Terbitkan Surat Perubahan Paket →</button>
+      </div>
+    </form>
   </div>
 </div>
 
