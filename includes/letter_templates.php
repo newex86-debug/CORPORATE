@@ -958,17 +958,7 @@ function renderLetterHeaderBlock(
 
 function renderDigitalStamp(string $companyName, string $letterNumber, string $primary): string
 {
-    $shortName = strtoupper(substr($companyName, 0, 22));
-    $shortNo = e($letterNumber);
-    return "
-    <div class=\"doc-stamp\" style=\"color: {$primary}; border-color: {$primary};\">
-        <div class=\"doc-stamp-inner\">
-            <div class=\"doc-stamp-top\">VERIFIED OFFICIAL</div>
-            <div class=\"doc-stamp-mid\">" . e($shortName) . "</div>
-            <div class=\"doc-stamp-bot\">{$shortNo}</div>
-        </div>
-    </div>
-    ";
+    return '';
 }
 
 function renderSingleSignature(array $company, string $city, string $tglIndo, string $stampSvg, bool $useDirector, string $overrideName = '', string $overrideTitle = ''): string

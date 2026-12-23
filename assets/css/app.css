@@ -2205,13 +2205,7 @@ table.data-table tr:hover td {
 }
 
 .doc-stamp {
-  border: 2px solid #1e3a8a;
-  border-radius: 8px;
-  padding: 4px 10px;
-  transform: rotate(-5deg);
-  opacity: 0.78;
-  font-family: 'Segoe UI', Arial, sans-serif;
-  text-align: center;
+  display: none !important;
 }
 
 .doc-stamp-top { font-size: 6.5pt; font-weight: 800; letter-spacing: 1px; }
